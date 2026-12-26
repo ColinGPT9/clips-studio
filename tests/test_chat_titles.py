@@ -295,6 +295,29 @@ def test_make_it_say_is_no_second_title(desk):  # noqa: F811
     assert agent.other_words("x", ["A"], lambda p, s: '{"title": "other_words"}') and not agent.other_words("x", ["A"], lambda p, s: "")
 
 
+def test_a_time_the_model_left_out_is_read_again(desk):  # noqa: F811
+    edits, screen = desk()
+    add, asked = ("title_add", {"start": 0, "style": {"content": "TOP 5"}}), []
+
+    def wish(said, title, length):
+        asked.append(said)
+        return {"words": "TOP 5", "start": 15}
+
+    chat([say(copy.deepcopy(add))], edits.call, "put TOP 5 on the screen at 15 seconds", **about("new_title"), wish=wish)
+    assert titles(screen)[0][3] == 15 and len(asked) == 1
+    chat([say(copy.deepcopy(add))], edits.call, "add a title TOP 5", **about("new_title"), wish=wish)
+    assert len(asked) == 1
+
+
+def test_a_wish_that_sounds_like_no_order(desk):  # noqa: F811
+    edits, screen = desk(document(**GO))
+    chat([say((CHANGE, {"words": "WOW"}))], edits.call, "it should say WOW", wants="other", **about("change_title"))
+    assert titles(screen)[0][0] == "WOW"
+    out, _ = chat([say((CHANGE, {"color": "red"})), say(text="LETS GO.")], edits.call, "what does the title say?", wants="other",
+                  **about("question"))
+    assert titles(screen)[0][1] == "white" and out["steps"] == []
+
+
 def test_no_title_without_words_the_person_gave(desk):  # noqa: F811
     edits, screen = desk()
     out, _ = chat([say(("title_add", {"start": 0, "style": {"content": "Awesome"}}))], edits.call, "add a title",

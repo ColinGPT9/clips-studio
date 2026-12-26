@@ -2013,6 +2013,17 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                     given = True
                 if not given:
                     return "end", WHAT_WORDS
+            content, start = str(style.get("content") or ""), args.get("start") or 0
+            numbers = _any(_seconds_said(str(last_user.get("content") or "").replace(content, " ") if content else ""))
+            if got == {"new_title"} and wish is not None and numbers and not any(
+                    isinstance(x, (int, float)) and _among(x, numbers, editing.length())
+                    for x in (start, args.get("duration"), start + (args.get("duration") or 0))):
+                # "at 15 seconds" came as a title at 0.
+                try:
+                    said = wish(talk_so_far(), "", editing.length()) or {}
+                except Exception:
+                    said = {}
+                args.update({name: said[k] for k, name in (("start", "start"), ("seconds", "duration")) if k in said})
             if str(style.get("content") or "").strip().casefold() == "your text" not in str(last_user.get("content") or "").casefold():
                 args["style"] = {**style, "content": ""}       # the editor's own words: refused, and asked for again
             return None
@@ -2335,7 +2346,9 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
             key, gate = _call_key(name, args), _gate_key(name, args)
             seen = refused.get(key) or (refused.get(gate) if gate else None)
             if edits and name in editing.names and only_talk() and not (
-                    name in ("title_add", "title_change", "title_remove") and about_title(question)):   # steer reads "GG"
+                    # Read again by steer: "GG", and "it should say WOW", which sounds like no order.
+                    name in ("title_add", "title_change", "title_remove")
+                    and (about_title(question) or wanted() & {"new_title", "change_title", "remove_title"})):
                 # A question about the video cut it ("what happens between 5
                 # and 8 seconds?"). No step: the model's answer is the reply.
                 from kitty_editor.chat_tools import NOT_ASKED, WHICH_END
