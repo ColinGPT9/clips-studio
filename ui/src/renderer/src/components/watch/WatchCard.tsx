@@ -4,7 +4,7 @@ import type { AutomationStatus, Watch, WatchCreator, WatchItem } from '../../lib
 import { platformLabel } from '../../lib/uploadpost'
 import QueueItemSettings from '../queue/QueueItemSettings'
 import WatchPublishSettings from './WatchPublishSettings'
-import CliptoMining, { cliptoTitle, useClipto } from './CliptoMining'
+import CliptoMining, { cliptoNeedsYou, cliptoTitle, useClipto } from './CliptoMining'
 import { clipto as cliptoApi } from '../../lib/clipto'
 import { t } from '../../lib/i18n'
 import { ApprovalActions, useClipUpdates } from '../ApprovalCard'
@@ -109,6 +109,12 @@ export default function WatchCard({
   const [openClipto, setOpenClipto] = useState(false)
   const clipto = useClipto(watch, openClipto, version)
   const cardRef = useRef<HTMLElement>(null)
+  // The other two folds can be open above it, and it would open out of sight.
+  const cliptoRef = useRef<HTMLDivElement>(null)
+  const cliptoShown = openClipto && (clipto.view !== null || clipto.error !== '')
+  useEffect(() => {
+    if (cliptoShown) cliptoRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  }, [cliptoShown])
   useEffect(() => {
     if (openSetup) cardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }, [openSetup])
@@ -255,7 +261,11 @@ export default function WatchCard({
             title={t("Finds paid campaigns for this creator, joins them, and puts your posts' links in. By itself.")}
             onClick={() => setOpenClipto(!openClipto)}
           >
-            {t('Clipto Mining')}: {cliptoTitle(watch, clipto, automation)} {openClipto ? '▾' : '▸'}
+            {t('Clipto Mining')}:{' '}
+            <span className={cliptoNeedsYou(watch, clipto, automation) ? 'text-warn' : undefined}>
+              {cliptoTitle(watch, clipto, automation)}
+            </span>{' '}
+            {openClipto ? '▾' : '▸'}
           </button>
         )}
         {watch.clipto_stopping && (
@@ -316,7 +326,11 @@ export default function WatchCard({
         </div>
       )}
       {openPublish && <WatchPublishSettings watch={watch} onSaved={onChanged} />}
-      {openClipto && <CliptoMining watch={watch} automation={automation} state={clipto} onChanged={onChanged} />}
+      {openClipto && (
+        <div ref={cliptoRef}>
+          <CliptoMining watch={watch} automation={automation} state={clipto} onChanged={onChanged} />
+        </div>
+      )}
 
       {error && <p className="text-sm text-error">{error}</p>}
 

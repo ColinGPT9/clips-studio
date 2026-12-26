@@ -929,7 +929,7 @@ export function startCampaignBridge(deps: BridgeDeps): { box: (open: boolean) =>
       const browser = deps.browser()
       const view = await browser.view()
       // The engine learns with the next question that a sign-in window was closed.
-      const answer = await call('/clipto/bridge/poll', { ...view, hold: view.signin_open ? 2 : 20 }, 30_000)
+      const answer = await call('/clipto/bridge/poll', { ...view, hold: view.signin_open ? 1 : 20 }, 30_000)
       if (!answer) {
         await rest(2000)
         continue

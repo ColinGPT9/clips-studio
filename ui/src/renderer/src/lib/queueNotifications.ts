@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { api } from './api'
-import { clipto, tellSignedOut } from './clipto'
+import { clipto, tellAccounts, tellSignedOut } from './clipto'
 import { t } from './i18n'
 import type { StudioEvent } from './types'
 import { useEvents } from './useEvents'
@@ -43,20 +43,24 @@ export function notifyApproval(itemId: number, joke: boolean): void {
   void window.studio?.notify?.('Clips Kitty', `Clip #${itemId} is waiting: Approve, Deny${joke ? ' or Damage Control' : ''}?`, 'clip-approval')
 }
 
-/** Clipto Mining's sign-in ran out: one Windows notification. Also looked at
+/** Clipto Mining's sign-in ran out, or an account has to be linked before
+ *  links can go in: one Windows notification. Also looked at
  *  when the app starts, because the engine may have found out before this
  *  page listened. With every switch off, Clipto Mining is not asked. */
 async function noticeSignedOut(): Promise<void> {
+  const say = (title: string, body: string): void => void window.studio?.notify?.(title, body)
   const automation = await api.automation()
   if (automation.clipto !== true) return
+  const status = await clipto.status()
   tellSignedOut(
-    await clipto.status(),
-    (title, body) => void window.studio?.notify?.(title, body),
+    status,
+    say,
     {
       content_rewards: t('Content Rewards signed you out. Sign in again to keep putting links in.'),
       vyro: t('Vyro signed you out. Sign in again to keep putting links in.')
     }
   )
+  tellAccounts(status.accounts, say, (account) => t(`${account}, or your links there don't go in.`))
 }
 
 export function useQueueNotifications(): void {

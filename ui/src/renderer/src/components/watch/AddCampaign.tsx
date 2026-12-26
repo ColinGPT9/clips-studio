@@ -27,6 +27,7 @@ export default function AddCampaign({
   const field = useRef<HTMLInputElement>(null)
   const [typed, setTyped] = useState('')
   const [found, setFound] = useState<CliptoCampaign[] | null>(null)
+  const [more, setMore] = useState('')
   const [refused, setRefused] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
@@ -45,6 +46,7 @@ export default function AddCampaign({
           .then((got) => {
             if (!live) return
             setFound(got.campaigns)
+            setMore(got.more)
             setError(got.problem)
           })
           .catch((e) => live && setError(errorText(e)))
@@ -153,7 +155,11 @@ export default function AddCampaign({
             />
             <div className="overflow-y-auto space-y-1 min-h-40" aria-busy={found === null}>
               {found === null && !error && <p className="text-sm text-muted">{t('Reading the list of campaigns…')}</p>}
-              {found?.length === 0 && !error && <p className="text-sm text-muted">{t('No open campaign fits.')}</p>}
+              {found?.length === 0 && !error && (
+                <p className="text-sm text-muted">
+                  {t('No open campaign fits.')} {more && t(more)}
+                </p>
+              )}
               {found?.map((c) => {
                 const reason = refused[c.uuid] || c.reason
                 return (
