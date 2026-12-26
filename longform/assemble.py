@@ -57,7 +57,7 @@ def assemble(
                 "-fps_mode", "cfr",
                 str(seg.resolve()),
             ]
-            r = subprocess.run(cmd, capture_output=True, text=True)
+            r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
             if r.returncode != 0:
                 raise RuntimeError(f"segment {i} cut failed:\n{r.stderr[-800:]}")
             parts.append(seg)

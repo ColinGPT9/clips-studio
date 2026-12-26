@@ -606,7 +606,7 @@ def render(source: Path, out: Path, start: float, seconds: float, *, graph: str,
            "-c:a", "aac", "-b:a", "128k", *audio_filter_args(normalize),
            "-fps_mode", "cfr", *final_movflags(), "-shortest", str(Path(out).resolve())]
     proc = subprocess.Popen(cmd, cwd=str(workdir), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            text=True, creationflags=_flags())
+                            text=True, encoding="utf-8", errors="replace", creationflags=_flags())
     tail: list[str] = []
 
     def drain() -> None:

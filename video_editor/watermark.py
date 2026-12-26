@@ -287,7 +287,7 @@ def apply_image(video_path: Path, cfg: dict, canvas: tuple[int, int], asset_dir:
         *final_movflags(),
         str(tmp.resolve()),
     ]
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if result.returncode != 0:
         discard(tmp)
         raise RuntimeError(f"watermark overlay failed:\n{result.stderr[-1500:]}")

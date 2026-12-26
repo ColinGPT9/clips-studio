@@ -723,7 +723,7 @@ def concat(listing, dst) -> subprocess.CompletedProcess:
         return subprocess.run([
             ffmpeg(), "-y", "-v", "error", "-f", "concat", "-safe", "0",
             "-i", str(listing), *args, str(to),
-        ], capture_output=True, text=True)
+        ], capture_output=True, text=True, encoding="utf-8", errors="replace")
 
     def made(r: subprocess.CompletedProcess, to: Path) -> bool:
         return r.returncode == 0 and to.exists() and to.stat().st_size > 0
