@@ -551,11 +551,12 @@ Run it on the drawn video with `py -m clipskitty_sdk run my-recipe --video bar.m
 
 **For your game:**
 
-1. **Measure the bar** with `frame --region`, its edge included, and set `SIZE` so that the edge is a line of its own. No edge? Ask for something else that never changes beside the bar, such as a symbol or a name.
+1. **Measure the bar** with `frame --region`, its edge included, and set `SIZE` so that the edge is a line of its own. No edge? Ask for something else that never changes beside the bar, such as a symbol or a name. Many games let each player set how big the display is: look for that setting before you fix the box, and say in the note when the bar isn't found.
 2. **Text on the bar** hides where the filling ends. Take a strip above or below the text.
 3. **Take the colour from the picture**, at both ends and in the middle, since many bars are shaded. A bar that turns yellow or red when it is low needs those colours too. A bar that empties the other way is read from the right.
 4. **Check it against pictures:** print ten readings with their times, low ones too, and look at each. When the game writes the value beside or on the bar, compare with that.
 5. **Try it where no bar is:** move `BAR` to three or four other places that don't touch the real bar. It must find nothing there.
+6. **When a reason ties life to an event**, such as "wins with 20% left", take the last reading at or before the event. A hit that comes afterwards tells another story.
 
 - **Needs:** SDK 1.2.0; `video` in `inputs`, and `video.read` and `ffmpeg` in `permissions`.
 - **On the sample:** nothing, "The bar was in view in 0% of the video." On `bar.mp4`: one moment, 14.0 to 30.0 s, "life is down to 18% at 22 s and back at 26 s". The meadow and the cut give none.

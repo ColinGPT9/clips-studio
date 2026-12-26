@@ -165,20 +165,26 @@ time, and give your own FFmpeg commands `-nostdin -y`, or they can wait forever 
    The sample video proves only that it starts.
 3. **Compare with the person's moments**: found, missed, and how many others.
 4. **Look at pictures of every moment it found**, the person's own too: the first seconds, the event, the last ones.
-   - Is the reason true? When it names a number, read that number in the picture at that second.
+   - Is the reason true? When it names a number, read that number in the picture at that second. When it ties a
+     value to an event ("won with 20% life left"), take the value at or before the event: one from after it
+     tells another story. Words in it must be said inside the clip and mean what you take them for.
    - Would this person post it? One you would call weak in your last message, leave out or score lowest.
    - Does it show what led to it, end before a cut, and still hold the words or the reaction they described?
 5. **Teach it to say no.** For each wrong one, find what is different on the screen and add that check. Run it
    again and compare the two lists: only the wrong one may be gone. Then go through these, also when nothing
    was wrong yet, because this recording may not show them. Give each a test with made-up numbers or a drawn picture:
    - **The place shows something else.** In a menu, behind a webcam or with another character, the box shows
-     the game's world, and grass is a green life bar. In every look, for every kind of moment, ask for something
-     beside the sign that never changes, by its shape or a line, not by a count of coloured pixels.
+     the game's world, and grass is a green life bar. Ask for something that never changes and is always
+     there in the game, by its shape or a line, not by a count of coloured pixels. Ask once, where a look is
+     read: without it every reading of that look is `None`, messages and boxes too. Test each reading on a
+     picture that has the sign but not the fixed thing.
    - **A cut.** Two things belong together only when no cut lies between them: `board.apart(a, b)` is small, or
      without `counters`, no `media.scene_cuts` between them. The same goes for a value read before or after an event.
    - **Another map.** What is behind a number or icon changes. Compare only the sign itself, and draw it on
      a dark, a light and a busy ground.
-   - **A fixed limit**, such as 5,000 coins. Use a share of what the player has at that time.
+   - **A fixed limit**, such as 5,000 coins. Use a share of what the player has at that time. Set a limit near
+     the person's own examples, not at the outer edge of what could count, then list what lies just outside it
+     and look there. Look also at the ten seconds after each clip: is it still going on?
    - **Covered or unclear.** What can't be read is unknown, never low or zero.
    - **It happened to somebody else.**
 6. **Try it where nothing is.** For a colour, a bar or an icon, move the box to three or four other places in the
@@ -205,7 +211,8 @@ In plain words, no code, with times as minute:second:
 - **How to use it.** In Clips Kitty 2.1.0 or newer: **Marketplace › Browse**, at the bottom **For developers: install a
   pipeline you're writing**, pick the plugin's folder. Then add a video, turn on **Gaming / Reaction**
   and choose the plugin under **Gaming detector**. (A plugin that isn't for a game: turn on
-  **Pipeline** and choose it there.) If it uses `counters`, it needs a Clips Kitty newer than 3.0.0.
+  **Pipeline** and choose it there.) If it uses `counters`, it needs a Clips Kitty newer than 3.0.0;
+  if there is none yet, the plugin has to wait for it.
 - **How to post it**, also when they didn't ask: anyone can, it is free, and you can go through it with them.
   "Sharing it" in AGENTS.md has the steps,
   [Marketplace publishing](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/marketplace-publishing.md) the rest.

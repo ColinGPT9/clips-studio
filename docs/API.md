@@ -2256,7 +2256,7 @@ The tools carry the traps in their own output, since an agent reads nothing else
 `job_id` of `null` means "not queued" rather than "failed", an unknown video id returns an
 empty clip list rather than a 404, and a paused queue looks exactly like a stalled app.
 
-An agent skill for clients that support them is in [`skills/clips-kitty/`](../skills/clips-kitty/).
+An agent skill for clients that support them is in [`skills/clips-kitty/`](../skills/clips-kitty/). The one that makes a plugin for a game is [`skills/clips-kitty-game-plugin/`](../skills/clips-kitty-game-plugin/) ([guide](developers/build-with-an-assistant.md)).
 
 ### Connect AI apps (Settings → AI)
 

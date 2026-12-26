@@ -70,13 +70,7 @@ quarkbloom-bursts/
   .github/workflows/clipskitty-check.yml  checks the plugin on GitHub, on Linux and Windows, with Python 3.11
 ```
 
-**With an AI coding assistant.** Open the plugin's folder in Claude Code, Codex or another assistant and say what your game shows. `AGENTS.md` tells it how a plugin works, how to measure on your recording and what Clips Kitty allows, and `CLAUDE.md` hands Claude Code the same notes. Steps 3 to 8 are then what you ask for, for example:
-
-```text
-Read AGENTS.md. My game is Quarkbloom Arena. A big play shows a red banner at the top of the screen.
-Here is a recording: C:/Users/me/Videos/match.mp4. There are big plays at 1:35, 4:10 and 9:48.
-Make this plugin find them, and tell me how many it gets right on the whole recording.
-```
+**With an AI coding assistant.** Claude Code, Codex or another assistant can do all of this for you, from step 1: [Make a plugin for your game](build-with-an-assistant.md) has the skill and the text to paste. This page shows the same way by hand.
 
 ## 3. Run it on the sample
 

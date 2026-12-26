@@ -217,10 +217,13 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   room goes out in its own slot, or the next free one, on the plan it was set to, so a backlog
   doesn't all post at once. (#347)
 
-- **Make a plugin for your game with Claude Code or Codex.** Every new plugin folder now holds notes for
-  AI coding assistants: how a plugin works, how to measure on a real recording and what the rules are.
-  Open the folder in one, say what your game shows when something great happens, and it can write the
-  plugin with you. The Marketplace says under its list how to make one for a game that is missing.
+- **Make a plugin for your game with an AI coding assistant.** You don't have to write code: Claude Code,
+  Codex, Cursor, GitHub Copilot or another assistant does it. Paste the text from
+  [the new guide](docs/developers/build-with-an-assistant.md), say what your game is and which moments in
+  your recording you would post, look at what it finds, use it, and post it for everybody if you like. A
+  skill, `clips-kitty-game-plugin`, tells the assistant how to find the moments of any game, and every new
+  plugin folder holds notes for it. The Marketplace links the guide under its list, for a game that is
+  missing.
 
 - **Plugins can read a game's score.** The plugin kit (SDK 1.4.0) reads the numbers a game shows beside
   its clock, such as kills, goals or laps, so a plugin can find "three kills in 14 seconds" without

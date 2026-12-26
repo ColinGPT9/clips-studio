@@ -20,14 +20,14 @@ Then measure on the recording. Don't go by what you remember about the game.
 2. Find a sign that is there every time and at no other time: a banner, an icon, a colour, a number that goes up, a crowd that gets loud, a word that is said.
 3. Write the smallest check for that sign and run it on the whole recording: `py -m clipskitty_sdk run . --video "C:/Videos/match.mp4"`.
 4. Teach it to say no. A recording also holds menus, loading screens, cuts and other maps.
-   - Count a sign only in a look where something beside it that never changes is there too: the edge of the bar, an icon, a name. Ask for that for every kind of moment. A shape or a line will do, a count of coloured pixels won't: when the display is gone, grass is a green life bar.
-   - Two things belong together only when no cut lies between them: a small `board.apart(a, b)`, never `b - a`; without `counters`, no `media.scene_cuts` between them. The same goes for a value read around an event.
+   - Count a sign only in a look where something that never changes is there too: the edge of the bar, an icon, a name. Ask for it once, where a look is read: without it every reading of that look is `None`, messages and boxes too. A shape or a line will do, a count of coloured pixels won't: when the display is gone, grass is a green life bar.
+   - Two things belong together only when no cut lies between them: a small `board.apart(a, b)`, never `b - a`; without `counters`, no `media.scene_cuts` between them. The same goes for a value read around an event, and for a reason take the one at or before the event, not after it.
    - What is behind a number or icon changes with the map. Compare only the sign itself, and test it on a dark, a light and a busy ground.
    - When you can't read what you need to be sure, leave the moment out.
 5. Compare with the person's moments, and look at pictures of every one you found. Is its reason true? A number in it has to be the one in the picture at that second. Tell them how many were right, missed and wrong, with the times.
 6. Run it on the second recording without changing anything. Say in how much of it the sign could be read, and open five pictures where it couldn't: if you can read it there, the reader is wrong, not the video. Those numbers are the honest result: put them in `README.md`, with what the plugin can't see. With only one recording, there is no such result yet: say that there and in your last message.
 
-A kind of moment that is in no recording is a guess. Say so in the `description` in `clipskitty.yaml` too, and score it lower than the ones you saw.
+A kind of moment that is in no recording is a guess. Say so in the `description` in `clipskitty.yaml` too. Score it by how much the person wants it, but not above their best examples.
 
 ## Rules
 
@@ -40,7 +40,7 @@ A kind of moment that is in no recording is a guess. Say so in the `description`
 - Measure big and small against what the player has at that time, such as half of the money or a third of the lives, not with a fixed number from one recording.
 - Look at how a game ends. A won or lost screen often covers the numbers, so it needs a sign of its own. If you can't find one, say so in `README.md` and to the person.
 - Finding nothing is a fine answer. Never fill up with guesses.
-- When less than half of the video could be read, say so in the note: "The score could be read in a third of this video, so moments may be missing."
+- When less than half of the video could be read, or nothing for ten minutes on end, say so in the note, with the times: "The score couldn't be read from 34:30 to 44:40, so moments may be missing."
 - When the plugin can't go on, call `job.fail` with a sentence the creator can do something with.
 - Write files only in `job.output_dir`, and open text files with `encoding="utf-8"`. Keep recordings, pictures and virtual environments outside this folder. Clips Kitty copies everything in it when it installs the plugin. Leave `TEMPLATE-LICENSE.txt` as it is.
 
@@ -180,4 +180,4 @@ Before each new version, raise `version` in `clipskitty.yaml` and add a line to 
 
 ## More
 
-[Signals cookbook](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/signals-cookbook.md): a recipe for each kind of sign. [Your first game pipeline](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/first-game-pipeline.md): the whole way, step by step. [SDK](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/sdk.md) and [Plugin manifest](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/plugin-manifest.md): every call and every field. [Steps](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/steps.md): plugins that rate, describe or suggest edits. [Marketplace publishing](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/marketplace-publishing.md): posting it.
+[The skill for game plugins](https://github.com/ColinGPT9/clips-studio/blob/main/skills/clips-kitty-game-plugin/SKILL.md): how to find the sign, and what to do when the plugin picks wrong moments, misses some or stops working after a game's update. Read it before a bigger change. [Signals cookbook](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/signals-cookbook.md): a recipe for each kind of sign. [Your first game pipeline](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/first-game-pipeline.md): the whole way, step by step. [SDK](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/sdk.md) and [Plugin manifest](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/plugin-manifest.md): every call and every field. [Steps](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/steps.md): plugins that rate, describe or suggest edits. [Marketplace publishing](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/marketplace-publishing.md): posting it.

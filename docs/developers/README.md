@@ -91,6 +91,7 @@ Clips Kitty                              your pipeline
 ## The pages
 
 **Start here**
+- [Make a plugin for your game](build-with-an-assistant.md): an AI coding assistant writes it, with our skill; you say what a great moment is.
 - [Your first game pipeline](first-game-pipeline.md): a pipeline for one (made-up) game, from `new` to installed and shared, with every command's output.
 - [Getting started](getting-started.md): the same steps, short: a working pipeline, tested outside the app, then installed in it.
 - [Example pipeline](example-pipeline.md): a complete one, laid out as its own repository, to copy.

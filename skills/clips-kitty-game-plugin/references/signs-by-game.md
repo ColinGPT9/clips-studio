@@ -38,15 +38,17 @@ frame is from it with `signals.difference`. Something that moves behind the sign
 ## What fools every sign
 
 - Menus, loading screens, the end screen, an advertisement or another game, in the same video.
+- A stream's own screens, such as "starting soon" and "next up": big and colourful, like a banner.
 - Cuts. A number that jumps at a cut is no event.
 - A panel, chat, webcam or alert that covers the sign for a few seconds, or a panel that pushes it aside.
 - Replays and kill cams: the same moment twice.
 - Watching a team mate or another player after you are out: their numbers, not yours.
-
 - The player's display moves: another character, another screen size, a webcam in front of it. Then the box shows
   the game's world, and grass can pass for a green bar.
+- The display has another size: many games let each player set it. Look for that setting before you fix a box, and
+  say in the note when the sign was hardly found.
 
-So count a sign only in a look where something beside it that never changes is there too, such as the bar's edge
+So count a sign only in a look where something that never changes is there too, such as the bar's edge
 or a symbol.
 
 ## Matches with a score and a clock
@@ -158,7 +160,7 @@ Clips Kitty hands a plugin what was said when `clipskitty.yaml` has `transcript`
 3. `run` takes it as it is, beside `--video`: `--transcript "C:/.../transcripts/local_1a2b3c.json"`.
 
 **Words don't tell a mood.** People complain with the same words they joke with. Count how many of the places a
-word finds this person would post. Under half: leave that kind out or score it low, and say so.
+word finds this person would post. Unless it is more than half, leave that kind out or score it lowest, and say so.
 
 Don't install a speech program instead of Clips Kitty's file. It writes some words differently, and your
 plugin gets Clips Kitty's. Without the file you can't measure words, so say that they are untested.

@@ -2,7 +2,6 @@
 
 ## League of Legends: the score
 
-<!-- LEAD: this repository is not public yet. Check the address before the release. -->
 [github.com/ColinGPT9/League-of-Legends-Clips-Kitty-Plugin](https://github.com/ColinGPT9/League-of-Legends-Clips-Kitty-Plugin), about 330 lines.
 
 **The sign.** The player's kills, deaths and assists at the top right, both teams' kills, and the
@@ -19,7 +18,7 @@ fight that somebody reacts to. Only a stolen Baron or dragon and "clip it" are f
 | What happened | Now |
 |---|---|
 | Eight kills on the other side of the map. The score was right, the clip worthless | The player's own numbers have to change in the fight too |
-| "It's hard to steal the drake" became a stolen dragon | Only "steals", "stole" and "stolen" count, and not after "not" or "if" |
+| Talk about how hard it would be to steal a dragon became a stolen dragon | Only "steals", "stole" and "stolen" count, and not after "not" or "if" |
 | A streamer who pauses while talking was "loud" each time he went on | Loud is the loudest tenth of this video's seconds |
 | A clip ended in the middle of a sentence, or began when the fight was half over | The end moves to where the sentence stops; a team fight gets 12 seconds before it, not 8 |
 | Two fights 16 seconds apart became one long clip | Only what is 10 seconds apart or less is joined |
