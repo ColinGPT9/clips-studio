@@ -66,7 +66,8 @@ def cut_clip(
         cmd.extend(["-vf", ",".join(vf_parts)])
     cmd.append(str(output_path.resolve()))
     workdir = ass_path.parent if ass_path is not None else None
-    result = subprocess.run(cmd, capture_output=True, text=True, cwd=workdir)
+    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                            cwd=workdir)
 
     # A GPU encoder that passed its start-up probe can still refuse the actual
     # footage — h264_nvenc rejects 10-bit input, and the probe only ever sees a
@@ -80,7 +81,8 @@ def cut_clip(
     if result.returncode != 0 and using_hardware_encoder():
         print("      GPU encoder refused this clip — retrying on the CPU")
         retry = _swap_encoder(cmd, video_encoder_args(), CPU_ARGS)
-        result = subprocess.run(retry, capture_output=True, text=True, cwd=workdir)
+        result = subprocess.run(retry, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                cwd=workdir)
 
     if result.returncode != 0:
         raise RuntimeError(f"ffmpeg cut failed:\n{result.stderr[-2000:]}")

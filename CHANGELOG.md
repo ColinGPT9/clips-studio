@@ -47,6 +47,10 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   OpenAI's Codex but not the Codex program itself, so Settings → AI offered a ChatGPT sign-in that
   could never begin. It is now left out there, and anything that asks for it is told plainly that the
   Codex program isn't included.
+- **Files with Japanese, Korean or other non-English names keep FFmpeg's reason when a render
+  fails.** On a PC whose Windows text encoding couldn't read FFmpeg's message, the clip failed with
+  "'NoneType' object is not subscriptable" instead of what went wrong. The editor's loudness
+  measurement reads the same kind of message, so for those files it left the volume as it was.
 
 ### Changed
 

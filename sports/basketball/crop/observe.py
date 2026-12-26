@@ -104,7 +104,7 @@ def probe(clip_path) -> dict:
         [ffprobe(), "-v", "error", "-select_streams", "v:0",
          "-show_entries", "stream=width,height,r_frame_rate,avg_frame_rate,nb_frames,duration:format=duration",
          "-of", "json", str(clip_path)],
-        capture_output=True, text=True, timeout=120,
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
     )
     if r.returncode != 0:
         raise RuntimeError(f"ffprobe could not read {clip_path}: {r.stderr.strip()[-300:]}")

@@ -559,7 +559,8 @@ def _run_ffmpeg(cmd: list[str], ass_path: Path | None) -> None:
     # cwd is the ass file's folder: the subtitles filter gets a bare filename,
     # avoiding fragile Windows path escaping inside filter args.
     workdir = ass_path.parent if ass_path is not None else None
-    result = subprocess.run(cmd, capture_output=True, text=True, cwd=workdir)
+    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                            cwd=workdir)
     if result.returncode != 0:
         raise RuntimeError(f"ffmpeg render failed:\n{result.stderr[-2000:]}")
 

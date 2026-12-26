@@ -104,7 +104,7 @@ def render(clip_path: Path, output_path: Path, p: Plan, ass_path: Path | None = 
     ]
     # cwd is the captions' folder so the subtitles filter gets a bare name,
     # the same way the standard renderer avoids Windows path escaping.
-    result = subprocess.run(cmd, capture_output=True, text=True,
+    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
                             cwd=ass_path.parent if ass_path is not None else None)
     if result.returncode != 0:
         raise RuntimeError(f"gaming render failed:\n{result.stderr[-2000:]}")
