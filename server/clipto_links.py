@@ -543,10 +543,7 @@ class Links:
     # ---- how the review went -------------------------------------------------------------------------------
 
     def _reviews_due(self, d: StateDB, vyro=()) -> list:
-        now = self.clock()
-        return [r for r in _without(vyro, d.site_submissions("awaiting_confirmation", "confirmed", "rejected"))
-                if float(r["next_attempt_at"] or 0) <= now and r["sent_by"] != "user"
-                and now - float(r["sending_started_at"] or 0) < REVIEW_DAYS * 86400][:REVIEWS_PER_LOOK]
+        return _without(vyro, d.site_submissions_to_review(self.clock(), REVIEW_DAYS))[:REVIEWS_PER_LOOK]
 
     def _review(self, d: StateDB, row) -> None:
         now = self.clock()

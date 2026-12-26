@@ -274,6 +274,8 @@ CREATE TABLE IF NOT EXISTS clip_publishes (
     updated_at TEXT NOT NULL,
     PRIMARY KEY (clip_id, platform)
 );
+CREATE INDEX IF NOT EXISTS idx_clip_publishes_video
+    ON clip_publishes(video_id, start_s, end_s);
 
 -- Small key/value store for app-level flags that must outlive a restart.
 -- Currently just the queue's paused state: stopping the queue is a decision
@@ -757,6 +759,10 @@ CLIPTO_PAGE_COLUMNS = frozenset({"lastmod", "name", "brand", "links", "facts", "
 CLIPTO_BROWSER = "clipto_browser"   # chrome | msedge
 CLIPTO_LISTS = "clipto_lists"       # JSON {list: when it was last read}
 CLIPTO_SIGNIN = "clipto_signin"     # JSON {"site": ..., "api": ..., "vyro": ...}, each ok | ended | ''
+#: SQL: video `i` has a post for its campaign that still has to go out.
+_CLIPTO_UNSENT = (
+    "EXISTS (SELECT 1 FROM clip_publishes p WHERE p.video_id = i.video_id AND p.campaign_id = i.clipto_campaign_id "
+    "AND (p.state IN ('queued', 'processing', 'sending', 'waiting_space') OR (p.state = 'failed' AND p.retry_at != '')))")
 
 
 class StateDB:
@@ -2946,6 +2952,13 @@ class StateDB:
             f"SELECT * FROM watch_items WHERE clipto_state IN ({','.join('?' * len(states))}){clause} ORDER BY id",
             (*states, *args)).fetchall()
 
+    def clipto_items_to_settle(self) -> list[sqlite3.Row]:
+        """The campaign videos something can still become of: a year has
+        thousands that are done."""
+        return self.conn.execute(
+            "SELECT * FROM watch_items i WHERE i.clipto_state = 'campaign' "
+            f"AND (i.publish_state != 'done' OR {_CLIPTO_UNSENT}) ORDER BY i.id").fetchall()
+
     def clipto_job(self, video_id: str) -> int:
         """The newest job of a video that was queued for its campaign, 0 when there is none."""
         for row in self.conn.execute("SELECT id, payload FROM jobs WHERE video_id = ? AND type = 'process' "
@@ -2969,10 +2982,8 @@ class StateDB:
         return self.conn.execute(
             "SELECT * FROM campaigns c WHERE site != '' AND ended_at = '' AND (EXISTS ("
             "SELECT 1 FROM watch_items i WHERE i.clipto_campaign_id = c.id AND i.clipto_state = 'campaign' "
-            "AND i.state IN ('waiting', 'queued') AND (i.publish_state != 'done' OR EXISTS (SELECT 1 FROM clip_publishes p "
-            "WHERE p.video_id = i.video_id AND p.campaign_id = c.id "
-            "AND (p.state IN ('queued', 'processing', 'sending', 'waiting_space') "
-            "OR (p.state = 'failed' AND p.retry_at != ''))))) OR (checked_at = 0 AND EXISTS ("
+            f"AND i.state IN ('waiting', 'queued') AND (i.publish_state != 'done' OR {_CLIPTO_UNSENT})) "
+            "OR (checked_at = 0 AND EXISTS ("
             "SELECT 1 FROM campaign_submissions s WHERE s.campaign_id = c.id AND s.status = 'ready'))) ORDER BY id").fetchall()
 
     def stop_clipto(self, watch_id: int, was: int) -> None:
@@ -2996,6 +3007,14 @@ class StateDB:
         return self.conn.execute(
             f"SELECT * FROM campaign_submissions WHERE method IN {_SITE_METHODS} "
             f"AND status IN ({','.join('?' * len(statuses))}) ORDER BY next_attempt_at, id", statuses).fetchall()
+
+    def site_submissions_to_review(self, now: float, days: int) -> list[sqlite3.Row]:
+        """The links whose review is asked about now, for `days` after they went in."""
+        return self.conn.execute(
+            f"SELECT * FROM campaign_submissions WHERE method IN {_SITE_METHODS} "
+            "AND status IN ('awaiting_confirmation', 'confirmed', 'rejected') AND next_attempt_at <= ? "
+            "AND sending_started_at > ? AND sent_by != 'user' ORDER BY next_attempt_at, id",
+            (now, now - days * 86400)).fetchall()
 
     def clipto_items_to_attach(self) -> list[sqlite3.Row]:
         """The campaign videos with a post made for the campaign that has no submission yet."""

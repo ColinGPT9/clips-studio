@@ -507,7 +507,7 @@ class Runner:
     def look(self, d: StateDB) -> None:
         self._sign_in_back(d)
         self._read_campaigns(d)
-        for item in d.clipto_items("campaign"):
+        for item in d.clipto_items_to_settle():
             self._settle(d, item)
         self._once_more(d)
         for item in d.clipto_items("looking"):
