@@ -526,6 +526,37 @@ def test_seconds_that_were_cut_out_count():
     assert _joined((900, 20), (910, 10), (840, 20)) == [(1, False), (1, True)]  # and a clock that falls back
 
 
+def _two_teams(clock, blue, red):
+    """A board on which each team's number goes up at the given looks."""
+    looks = {name: [(sum(i >= up for up in ups), 1.0) for i in range(len(clock))] for name, ups in (("blue", blue), ("red", red))}
+    return counters._board(clock, looks, 2.0)
+
+
+def test_the_kills_of_both_teams_make_one_fight():
+    board = _two_teams([600 + i // 2 for i in range(200)], blue=(40, 48), red=(44, 48, 120))
+    assert [(r.start, r.end, r.count, r.times) for r in board.runs(("blue", "red"), gap=5)] == [
+        (20.0, 24.0, 4, (20.0, 22.0, 24.0, 24.0)), (60.0, 60.0, 1, (60.0,))]
+    assert board.runs(["red"], gap=5) == board.runs("red", gap=5)
+    board._names = ("blue", "red")  # as read() leaves it
+    with pytest.raises(ValueError, match='no number "green" in your layouts, only blue, red'):
+        board.runs(("blue", "green"), gap=5)
+
+
+def test_a_cut_keeps_two_fights_apart_whoever_made_the_kills():
+    clock = [600 + i // 2 for i in range(60)] + [700 + i // 2 for i in range(60)]  # 70 seconds are cut out after half a minute
+    board = _two_teams(clock, blue=(50, 72), red=(54, 76))
+    assert [(r.start, r.end, r.count, r.hidden) for r in board.runs(("blue", "red"), gap=13)] == [(25.0, 27.0, 2, False), (36.0, 38.0, 2, False)]
+    assert board.apart(25.0, 27.0) == board.apart(27.0, 25.0) == 2.0
+    assert board.apart(27.0, 36.0) == board.apart(36.0, 27.0) == pytest.approx(9 + 70, abs=1)  # the clock shows whole seconds
+
+
+def test_two_numbers_that_go_up_in_one_look_are_no_time_apart_even_beside_a_cut():
+    clock = [600 + i // 2 for i in range(60)] + [700 + i // 2 for i in range(60)]
+    board = _two_teams(clock, blue=(60,), red=(60,))
+    assert board.apart(30.0, 30.0) == 0.0
+    assert [(r.count, r.hidden) for r in board.runs(("blue", "red"), gap=5)] == [(2, True)]
+
+
 def _seen_as(clock, values, name="n"):
     board = counters._board(clock, {name: [v if v is None else (v, 1.0) for v in values]}, 2.0)
     return [(c.t, c.before, c.after, c.hidden) for c in board.changes], [(r.count, r.hidden) for r in board.runs(name, gap=10)]

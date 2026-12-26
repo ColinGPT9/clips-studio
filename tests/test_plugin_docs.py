@@ -36,7 +36,7 @@ for path in (str(ROOT), str(SDK)):
     if path not in sys.path:
         sys.path.insert(0, path)
 
-from clipskitty_sdk import counters, read_job, scaffold, testing  # noqa: E402
+from clipskitty_sdk import counters, media, read_job, scaffold, testing  # noqa: E402
 from clipskitty_sdk.lint import lint_folder  # noqa: E402
 from clipskitty_sdk.manifest import load, offers, validate, validate_folder, version_satisfies  # noqa: E402
 
@@ -262,6 +262,12 @@ RECIPES = {
     # On the scoreboard its own first block draws, and not on the sample, which has none.
     "Read a score or another number on the screen": {"ranges": [(12.0, 39.0, "multikill", "3 kills from 20 to 34 s")],
                                                      "sdk": "1.4.0"},
+    # On the video its own first block draws: the covered number at 20 s and the cut at 30 s give nothing.
+    "A number without a clock": {"ranges": [
+        (4.0, 16.0, "big_fall", "it falls from 48,343 to 9,506 at 12 s"),
+        (36.0, 48.0, "big_fall", "it falls from 1,119 to 85 at 44 s")]},
+    # On the video its own first block draws: grass where the bar was, and a cut from low life to full, give nothing.
+    "How full a bar is": {"ranges": [(14.0, 30.0, "close_call", "life is down to 18% at 22 s and back at 26 s")]},
     "A loudness spike": {"ranges": [(16.0, 30.0, "loud", "loud from 22 to 27 s")]},
     "Scene cuts": {"ranges": [(20.0, 30.0, "loud", "loud from 22 s; the scene starts at 20 s")]},
     "Words said": {"ranges": [(19.5, 32.0, "words_said", 'the commentary says "quark burst"')]},
@@ -340,6 +346,10 @@ def test_the_cookbook_recipes_run(tmp_path, title):
         pytest.skip("needs FFmpeg and FFprobe")
     if "counters" in code:
         video = _the_recipes_scoreboard(tmp_path)
+    elif title == NUMBER:
+        video = _the_recipes_purse(tmp_path)
+    elif title == BAR:
+        video = _the_recipes_bar(tmp_path)
     else:
         video = testing.sample_video(tmp_path / "media") if reads_video else None
     server, model = None, {}
@@ -377,6 +387,82 @@ def test_the_cookbook_recipes_run(tmp_path, title):
 
 
 SCORE = "Read a score or another number on the screen"
+NUMBER = "A number without a clock"
+BAR = "How full a bar is"
+
+
+def _script(title: str, words: str) -> str:
+    """The Python block of a recipe that has these words in it."""
+    return next(block for block in re.findall(r"```python\n(.*?)```", recipes()[title][2], re.S) if words in block)
+
+
+def _the_recipes_purse(tmp_path) -> Path:
+    """The video the number recipe has the reader draw, drawn by its own script."""
+    (tmp_path / "purse.py").write_text(_script(NUMBER, "def purse("), encoding="utf-8")
+    subprocess.run([sys.executable, "purse.py"], cwd=tmp_path, check=True, timeout=300)
+    return tmp_path / "purse.mp4"
+
+
+def _the_recipes_bar(tmp_path) -> Path:
+    """The video the bar recipe has the reader draw, drawn by its own script."""
+    (tmp_path / "bar.py").write_text(_script(BAR, "drawbox"), encoding="utf-8")
+    subprocess.run([sys.executable, "bar.py"], cwd=tmp_path, check=True, timeout=300)
+    return tmp_path / "bar.mp4"
+
+
+def test_the_bar_recipe_says_no_when_it_is_not_sure():
+    namespace = {"__name__": "recipe"}
+    exec(compile(recipes()[BAR][1], "main.py", "exec"), namespace)
+    calls, life = namespace["close_calls"], namespace["life"]
+    looks = [(0, 1.0), (1, 0.2), (2, 0.1), (3, 0.9)]
+    assert calls(looks, []) == [(1, 3, 0.1)]
+    assert calls(looks, [2.5]) == []  # the video was cut before life came back
+    assert calls([(0, 1.0), (1, 0.2), (2, 0.1), (2.5, 0.0), (3, 0.9)], []) == []  # dead
+    assert calls([(0, 1.0), (1, 0.2), (2, 0.1), (3, None), (6, 0.9)], []) == []  # out of sight
+    assert calls([(0, 1.0), (1, 0.2), (2, 0.9)], []) == []  # one look alone
+
+    def look(filled, edge=b"\xff\xff\xff"):  # 80 x 9 dots: the edge, and inside it the dots `filled` says
+        dots = [edge if y in (0, 8) or x in (0, 79) else b"\x3c\xaf\x32" if filled(x - 1) else bytes(3)
+                for y in range(9) for x in range(80)]
+        return media.Frame(0, 80, 9, b"".join(dots))
+
+    assert life(look(lambda x: x < 39)) == 0.5
+    assert life(look(lambda x: False)) == 0.0
+    assert life(look(lambda x: 10 < x < 20)) is None  # not from the left end
+    assert life(look(lambda x: x < 39, edge=bytes(3))) is None  # no edge
+    assert life(media.Frame(0, 80, 9, b"\xff" * (80 * 9 * 3))) is None  # a white sky, not an edge
+
+
+@needs_ffmpeg
+def test_the_number_recipe_teaches_its_digits_as_it_says(tmp_path):
+    """learn.py, as the page has it, prints the DIGITS the page's plugin has."""
+    _the_recipes_purse(tmp_path)
+    code = recipes()[NUMBER][1]
+    scaffold.make(tmp_path / "my-recipe", "blank")
+    before, rest = code.split("DIGITS = {", 1)
+    digits = rest.split("\n", 1)[1].split("}\n", 1)[0]
+    (tmp_path / "my-recipe" / "src" / "main.py").write_text(
+        before + "DIGITS = {}\n" + rest.split("}\n", 1)[1], encoding="utf-8")
+    (tmp_path / "learn.py").write_text(_script(NUMBER, "KNOWN = {"), encoding="utf-8")
+    done = subprocess.run([sys.executable, "learn.py"], cwd=tmp_path, env={**os.environ, "PYTHONPATH": str(SDK)},
+                          capture_output=True, text=True, timeout=300)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == digits
+
+
+def test_the_number_recipe_says_no_when_it_is_not_sure():
+    namespace = {"__name__": "recipe"}
+    exec(compile(recipes()[NUMBER][1], "main.py", "exec"), namespace)
+    falls = namespace["falls"]
+    high = [(n / 2, 1000) for n in range(20)]  # up to 9.5 s
+    low = [(10 + n / 2, 100) for n in range(20)]
+    assert falls(high + low, []) == [(10, 1000, 100, True)]
+    assert falls(high + low, [9.8]) == []  # the video was cut between the two
+    assert falls(high + [(t + 2, n) for t, n in low], []) == []  # two seconds without a number between them
+    assert falls(high + low[:4] + [(12 + n / 2, 1000) for n in range(20)], []) == []  # it was only covered
+    assert falls([*high, (10, 600)], [10.5]) == []  # not half of it
+    assert falls(high + low[:1], [10.4]) == [(10, 1000, 100, False)]  # seen once, right before the end
+    assert falls(high + low[:1], []) == []  # seen once, and nobody knows why it went
 
 
 def _the_recipes_scoreboard(tmp_path) -> Path:
@@ -485,6 +571,7 @@ def real_games() -> set[str]:
 REAL_NAMES_ALLOWED = (
     "A small alias table maps common short names",
     "`tests/test_registry.py` checks that each of the searches in the platform brief",
+    "like [the one for GTA 6](",
 )
 
 

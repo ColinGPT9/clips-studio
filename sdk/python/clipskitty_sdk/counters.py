@@ -4,8 +4,8 @@
 
     from clipskitty_sdk import counters, signals
 
-    MY_GAME = counters.Layout("your own view", clock="0.969,0.008,0.020,0.011",
-                              numbers={"kills/deaths/assists": "0.860,0.004,0.055,0.018"})
+    MY_GAME = counters.Layout("your own view", clock="0.7067,0.0230,0.0248,0.0108",
+                              numbers={"kills/deaths/assists": "0.6533,0.0200,0.0492,0.0163"})
 
     def main(job):
         board = counters.read(job, [MY_GAME])
@@ -16,7 +16,8 @@
                 start, end = signals.around(job, run.start, run.end, lead=8, tail=5, keep="end")
                 job.add_range(start, end, label="multikill", reason=f"{run.count} kills")
 
-A Layout says where the game's clock and its numbers are; measure them with
+A Layout says where the game's clock and its numbers are (these are the ones
+of the drawn board in clipskitty_sdk.testing); measure your game's with
 `python -m clipskitty_sdk frame VIDEO --at SECONDS --region "..."`. Draw the
 clock's exactly around its text ("12:34"). Draw a number's with room for one
 more digit than it will ever have (for four, when a score can reach 120): a
@@ -44,12 +45,13 @@ seen only in the last half second before a cut is `hidden` too.
 Two different numbers, such as a kill and a death, are for you to compare:
 
     for kill in (c for c in board.changes if c.name == "kills" and not c.hidden):
-        if any(c.name == "deaths" and not c.hidden and abs(c.t - kill.t) <= 6 for c in board.changes):
+        if any(c.name == "deaths" and not c.hidden and board.apart(c.t, kill.t) <= 6 for c in board.changes):
             ...                                        # a kill, and a death within 6 seconds of it
 
-Their times are the video's. runs() also counts the seconds of the game that
-were cut out between two changes. To do the same, compare board.clock(t) of
-both, where it isn't None.
+Their times are the video's, and a cut can lie between two of them. So ask
+board.apart(a, b) how far apart they are, not b - a: it counts the seconds of
+the game that were cut out, as runs() does. For a fight in which both teams'
+kills count, runs() takes both numbers: board.runs(("blue", "red"), gap=13).
 
 A new game begins where the clock falls back by two minutes or more, or to
 its first half minute. A replay from that far back looks the same.
@@ -65,7 +67,7 @@ import os
 import time
 from bisect import bisect_right
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import closing
 from dataclasses import dataclass, field
 
@@ -136,7 +138,7 @@ class Change:
 
 @dataclass(frozen=True)
 class Run:
-    """Changes of one number close together: `count` is how much it went up
+    """Changes of a number, or of several, close together: `count` is how much it went up
     from `start` to `end`, and `hidden` whether part of it happened out of
     sight. `times` has one time for each point: (10.0, 17.5) are two single
     points, and (30.0, 30.0) is +2 at once.
@@ -181,18 +183,21 @@ class Board:
     _cuts: list = field(default_factory=list, repr=False)  # as _cuts() gives them, but in seconds
     _names: tuple = field(default=(), repr=False)  # every number of every layout that was asked for
 
-    def runs(self, name: str, gap: float) -> list[Run]:
+    def runs(self, name: str | Iterable[str], gap: float) -> list[Run]:
         """The changes of `name` joined into runs, each no more than `gap`
         seconds after the one before, and never across two games. The
         seconds are the game's: those that were cut out between two changes
-        count too, and so does a part that is shown faster. A name that is
-        in none of the layouts is a ValueError."""
-        self._check(name)
+        count too, and so does a part that is shown faster. Several names,
+        as in ("blue", "red"), are joined as if they were one number. A name
+        that is in none of the layouts is a ValueError."""
+        names = (name,) if isinstance(name, str) else tuple(name)
+        for one in names:
+            self._check(one)
         out: list[list[Change]] = []
         for change in self.changes:
-            if change.name != name:
+            if change.name not in names:
                 continue
-            near = out and self._apart(out[-1][-1].t, change.t) <= gap + 1e-9 and self._game(change.t) == self._game(out[-1][-1].t)
+            near = out and self.apart(out[-1][-1].t, change.t) <= gap + 1e-9 and self._game(change.t) == self._game(out[-1][-1].t)
             if near:
                 out[-1].append(change)
             else:
@@ -203,7 +208,7 @@ class Board:
     def value(self, name: str, t: float) -> int | None:
         """What `name` stood at `t` seconds, or None outside the games and
         before it was first read. At the time of a change that is the new
-        value already. While it is covered, what it was before. A name that is in none of the layouts is a ValueError."""
+        value already. While it is covered or can't be read, what it was before. A name that is in none of the layouts is a ValueError."""
         self._check(name)
         game = self._game(t)
         if game is None:
@@ -217,13 +222,21 @@ class Board:
         at = int(t * self._fps + 1e-6)
         return self._clock[at] if 0 <= at < len(self._clock) else None
 
+    def apart(self, a: float, b: float) -> float:
+        """Seconds of the game between two times of the video, in either
+        order: those that were cut out between them count too. Two things
+        belong together only when this is small, whatever b - a is. A change
+        that shows up right at a cut may have been made on either side of
+        it, so a cut right beside one of the two counts as well."""
+        a, b = sorted((a, b))
+        if a == b:
+            return 0.0
+        return b - a + sum(abs(jump) for before, after, jump in self._cuts if a - 1 / self._fps <= after and before <= b)
+
     def _check(self, name: str) -> None:
         if self._names and name not in self._names:
             raise ValueError(f'there is no number "{name}" in your layouts, only {", ".join(self._names)}')
 
-    def _apart(self, a: float, b: float) -> float:
-        """Seconds of the game between two changes. One that shows up right at a cut may have been made on either side of it."""
-        return b - a + sum(abs(jump) for before, after, jump in self._cuts if a - 1 / self._fps <= after and before <= b)
 
     def _game(self, t: float) -> int | None:
         return next((n for n, (start, end) in enumerate(self.games) if start - 1e-9 <= t <= end + 1e-9), None)

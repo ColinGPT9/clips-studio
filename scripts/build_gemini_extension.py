@@ -17,13 +17,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "win32.clips-kitty-gemini.zip"
 
-# gemini-extension.json has to sit at the top. Gemini CLI reads skills/ by itself.
-FILES = (
-    "gemini-extension.json",
-    "integrations/gemini/start-mcp.js",
-    "skills/clips-kitty/SKILL.md",
-    "LICENSE",
-)
+# gemini-extension.json has to sit at the top. Gemini CLI reads skills/ by itself,
+# so every skill goes in with all its pages.
+SKILLS = sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / "skills").rglob("*")
+                if p.is_file() and "__pycache__" not in p.parts)
+FILES = ("gemini-extension.json", "integrations/gemini/start-mcp.js", *SKILLS, "LICENSE")
 
 
 def build(out_dir: Path) -> Path:
@@ -33,12 +31,13 @@ def build(out_dir: Path) -> Path:
     target = out_dir / NAME
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as pack:
         for name in FILES:
-            # Read as text so a Windows checkout's line endings don't change the file.
-            text = (ROOT / name).read_text(encoding="utf-8")
+            data = (ROOT / name).read_bytes()
+            if b"\0" not in data:  # text: a Windows checkout's line endings don't change the file
+                data = data.replace(b"\r\n", b"\n")
             info = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o644 << 16
-            pack.writestr(info, text.encode("utf-8"))
+            pack.writestr(info, data)
     print(f"{target}  ({target.stat().st_size:,} bytes, extension {manifest['version']})")
     return target
 

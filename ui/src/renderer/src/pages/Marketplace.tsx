@@ -200,8 +200,8 @@ function CatalogLink({
   )
 }
 
-/** The guide for making a pipeline, step by step. */
-const MAKE_ONE = 'https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/first-game-pipeline.md'
+/** The guide for making a pipeline with an AI assistant; it links the way by hand. */
+const MAKE_ONE = 'https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/build-with-an-assistant.md'
 
 /** For a creator whose game has no pipeline: anyone can make one. */
 function MakeOne(): JSX.Element {

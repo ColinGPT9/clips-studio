@@ -194,7 +194,7 @@ It asks for the run the app would make, using the same helpers (`manifest.offers
 | `--moments FILE` | The moments to hand over: a JSON list of `{start, end, score?, label?, title?, reason?, context?}`, or a finder's `result.json` (its `ranges` are used), so you can chain a finder into a rater. Ids `m1`… are filled in, a missing score becomes 60, and `found_by` is `clipskitty`. In an edit run they are the clips, and each may carry `suggested` (`[{by, name, edit, reason?}]`), to try a plugin after another edit plugin. Without it, a run that rates, understands or suggests edits gets 5 sample moments, each scored 60, starting at 1/6, 2/6 … 5/6 of the video and each lasting the shorter of 20 seconds and a sixth of the video. The length comes from `--video`, else `--duration`, else the end of `--transcript`; with none of them, `run` stops with `error: no video length for sample moments: pass --duration, or --moments`. |
 | `--min-score N` | The creator's minimum score handed to a run that rates or understands (`limits.min_score`); default 55, the app's default |
 | `--layout KIND` | The kind of clip an edit run is for, which fills `limits.crops` as the app would: `standard` (the default) gives `track`, `center` and `letterbox`; `podcast`, `sports`, `gaming`, `vertical-live` and `whole-frame` give none ([Steps](steps.md#layouts)) |
-| `--transcript FILE` | `{"language", "segments"}` or a bare list of segments. Without it a plugin that asks for `transcript.read` gets an empty transcript. |
+| `--transcript FILE` | `{"language", "segments"}` or a bare list of segments. A video that has been through Clips Kitty has one in the data folder, `transcripts/<video id>.json`, that fits as it is. Without it a plugin that asks for `transcript.read` gets an empty transcript. |
 | `--set NAME=VALUE` | A setting from your manifest, read as its type: text for a `string`, JSON for `integer`, `number` and `boolean` (`70`, `true`), and for a `choice` the option as written. A name the manifest doesn't declare is refused with the names it does. Repeatable. |
 | `--secret NAME=VALUE` | A `secret` setting, passed in the environment as the app does |
 | `--model NAME=PATH` | Where a model your manifest lists is on this PC: `job.models[NAME]`, with its `files` (the ones the manifest lists for it) inside `PATH`. A name the manifest doesn't list is refused with the names it does. Repeatable. |
@@ -231,7 +231,16 @@ region "0.30,0.10,0.40,0.10" is x=192 y=36 w=256 h=36 on this 640x360 video
 
 A region is four numbers from 0 to 1, with commas, spaces or both between them: its left edge, its top edge, its width and its height, as parts of the frame. The same region fits a video of any size. `--region` takes the numbers as one argument or several, so PowerShell's split of an unquoted value still works.
 
-Neither command writes inside a plugin's folder (a folder with `clipskitty.yaml` at or above it), because Clips Kitty copies everything there when it installs the plugin: `error: that is inside a plugin's folder, and Clips Kitty copies everything there on install. Write the sample somewhere else, for example: python -m clipskitty_sdk sample ../sample.mp4`.
+`sheet VIDEO` writes pages of small pictures of a recording, each with its time above it, so you see at a glance what the normal game looks like and where the menus, loading screens and cuts are:
+
+```bash
+python -m clipskitty_sdk sheet match.mp4 --every 15 --out work/all
+python -m clipskitty_sdk sheet match.mp4 --from 90 --to 105 --every 0.5 --region "0,0,1,0.12" --wide 1500 --out work/top
+```
+
+It prints the name of each page and the times on it (`wrote work/all-01.jpg: 0:00 to 7:15`). `--every` is the time between two pictures (default 15 seconds), `--from` and `--to` show only a part of the video, `--region` only a part of the screen, and `--wide` is how wide each picture gets (default 316 pixels, five side by side). A page is at most 1600 pixels wide and 1200 high, and one call reads at most 2000 pictures. `sheet` is new in SDK 1.4.0.
+
+None of these commands writes inside a plugin's folder (a folder with `clipskitty.yaml` at or above it), because Clips Kitty copies everything there when it installs the plugin: `error: that is inside a plugin's folder, and Clips Kitty copies everything there on install. Write the sample somewhere else, for example: python -m clipskitty_sdk sample ../sample.mp4`.
 
 ## Helpers: `media`, `signals`, `counters`, `text`, `local_model`
 
@@ -276,8 +285,9 @@ It reads the numbers a game shows beside its clock (kills, goals, laps) and tell
 | `read(job, layouts, fps=2, progress=(0.0, 0.8))` | Finds one of the layouts in the video and reads its numbers `fps` times a second, in one pass. Returns a `Board`. A score that isn't where a layout says is looked for elsewhere on the screen. Finding nothing is an answer (`found` is `False` and `why` says why); `media.MediaError` is only for a video FFmpeg can't read. The job's progress goes from `progress[0]` to `progress[1]`. It stops two minutes before Clips Kitty's time limit, with what it has by then. |
 | `board.found`, `board.layout`, `board.why` | Whether a layout was read; its name; and, for the creator, one or two sentences on what is missing, else `""`. `why` can say something when `found` is `True` too, such as that some changes may be missing ([every sentence](troubleshooting.md#reading-a-score)). |
 | `board.changes` | Every time a number went up, in order: `Change(t, name, before, after, hidden)`. `hidden` means nobody saw when: the score was covered, or the video was cut there, and `t` is when it was seen again. |
-| `board.runs(name, gap)` | The changes of one number joined where they are no more than `gap` seconds apart, never across two games: `Run(start, end, count, hidden, times)`. `count` is how much the number went up. `times` has one time for each point, so `(30.0, 30.0)` is +2 at once. Seconds of the game that were cut out of the video count too. |
-| `board.value(name, t)`, `board.clock(t)` | What a number stood at, and the game's clock in seconds, at `t` seconds of the video; `None` when it isn't known |
+| `board.runs(name, gap)` | The changes of one number joined where they are no more than `gap` seconds apart, never across two games: `Run(start, end, count, hidden, times)`. `count` is how much the number went up. `times` has one time for each point, so `(30.0, 30.0)` is +2 at once. Seconds of the game that were cut out of the video count too. Several names are joined as one number: `board.runs(("blue", "red"), gap=13)` for a fight in which both teams' kills count. |
+| `board.apart(a, b)` | How many seconds of the game lie between two times of the video: what was cut out between them counts too. Two things you compare yourself belong together only when this is small, whatever `b - a` is. |
+| `board.value(name, t)`, `board.clock(t)` | What a number stood at, and the game's clock in seconds, at `t` seconds of the video; `None` when it isn't known. While a number is covered or can't be read, `value` is the last one that was read. |
 | `board.games`, `board.seen`, `board.until` | `(start, end)` of each game and of each stretch the clock was in view, and how far into the video it read |
 
 A name that is in none of your layouts is a `ValueError`, so a typing mistake doesn't look like a quiet game.

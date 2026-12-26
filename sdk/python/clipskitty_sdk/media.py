@@ -302,7 +302,8 @@ def jpeg(job, t: float, max_side: int = 896) -> bytes:
     side = int(max_side)
     if side < 1:
         raise ValueError("max_side must be at least 1")
-    command = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", f"{float(t):g}", "-i", video,
+    before, after = samples.seek(video, float(t))
+    command = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", *before, "-i", video, *after,
                "-frames:v", "1", "-an",
                "-vf", f"scale=w='min(iw,{side})':h='min(ih,{side})':force_original_aspect_ratio=decrease",
                "-q:v", "3", "-f", "image2pipe", "-c:v", "mjpeg", "-"]

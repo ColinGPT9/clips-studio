@@ -346,11 +346,11 @@ def test_the_score_example_in_the_notes_finds_the_drawn_kills(tmp_path):
 
 def test_the_commands_in_the_notes_are_the_sdks(monkeypatch):
     asked = []
-    for name in ("validate", "run", "frame", "install", "listing"):
+    for name in ("validate", "run", "frame", "sheet", "install", "listing"):
         monkeypatch.setattr(cli, f"cmd_{name}", lambda args: asked.append(args.command) or 0)
     for command in re.findall(r"`py -m clipskitty_sdk ([^`]+)`", NOTES):
         assert _cli(*shlex.split(command)) == 0, command
-    assert set(asked) == {"validate", "run", "frame", "install", "listing"}
+    assert set(asked) == {"validate", "run", "frame", "sheet", "install", "listing"}
     # The same install line as every template's README, and pages that exist.
     install = re.search(r'pip install "clipskitty-sdk[^"]+"', NOTES).group()
     assert install in (scaffold.TEMPLATES_DIR / "game-events" / "README.md").read_text(encoding="utf-8")

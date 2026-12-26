@@ -69,7 +69,7 @@ NOT_BUNDLED = APP_LEAVES_OUT | NOT_ON_WINDOWS
 # Modules of clipskitty_sdk that came later than plugins did, each with the
 # releases that run plugins and don't have it.
 # tests/test_plugin_sdk_messages.py says when one is missing here.
-NOT_YET_IN = {"counters": ("2.1.0", "3.0.0")}
+NOT_YET_IN = {"counters": ("2.1.0", "3.0.0"), "sheet": ("2.1.0", "3.0.0")}
 
 # Folders never read: version control, caches, virtual environments, and
 # tests (they run on the developer's PC only).

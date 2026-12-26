@@ -426,6 +426,12 @@ def test_listing_refuses_template_placeholders(tmp_path, monkeypatch, capsys):
     readme.write_text("Set up for Quarkbloom Arena (a made-up\ngame): replace it.\n", encoding="utf-8")
     assert listing.placeholders(folder, manifest) == [(f"{listing.PLACEHOLDER.format(word=listing.MADE_UP_LINE)} "
                                                        "(README.md line 1)")]
+    readme.unlink()
+    licence = folder / "LICENSE"
+    licence.write_text("MIT License\n\nCopyright (c) 2026 your-github-name\n", encoding="utf-8")
+    assert listing.placeholders(folder, manifest) == [
+        f"{listing.PLACEHOLDER.format(word=scaffold.DEFAULT_PUBLISHER)} (LICENSE line 3)"]
+    licence.write_text("MIT License\n\nCopyright (c) 2026 Somebody\n", encoding="utf-8")
     # Only whole names: a longer name that holds one is the developer's own.
     readme.write_text("For quarkbloom-arena-2 and my_events.\n", encoding="utf-8")
     assert listing.placeholders(folder, manifest) == []

@@ -81,6 +81,12 @@ def test_the_zip_holds_everything_the_extension_needs(tmp_path):
     zip_path = build_gemini_extension.build(tmp_path)
     with zipfile.ZipFile(zip_path) as pack:
         assert pack.namelist() == list(build_gemini_extension.FILES)
+        assert {"skills/clips-kitty/SKILL.md", "skills/clips-kitty-game-plugin/SKILL.md"} <= set(pack.namelist())
+        for name in pack.namelist():  # a skill's own pages come with it
+            if name.endswith("SKILL.md"):
+                folder = name.removesuffix("SKILL.md")
+                for page in re.findall(r"\]\(((?:references|scripts|assets)/[^)#]+)", pack.read(name).decode("utf-8")):
+                    assert folder + page in pack.namelist(), page
         assert json.loads(pack.read("gemini-extension.json")) == _manifest()
         assert b"\r\n" not in pack.read("integrations/gemini/start-mcp.js")
     first = zip_path.read_bytes()

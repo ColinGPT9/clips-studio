@@ -128,9 +128,9 @@ better. So anyone can make a plugin for a game, a sport or a kind of show. It pi
 moments, and Clips Kitty cuts, frames and captions them. You can post it in the app's
 Marketplace, free, where everyone who uses Clips Kitty can install it.
 
-An AI coding assistant such as Claude Code or Codex can write the code with you. A new
-plugin's folder holds notes that tell it how plugins work, so you say what your game shows
-when something great happens and give it a recording to try.
+An AI coding assistant such as Claude Code or Codex can write the code for you:
+**[Make a plugin for your game](docs/developers/build-with-an-assistant.md)** has a skill for it and
+the text to paste. You say what a great moment is and give it a recording to try.
 
 So far only [GTA 6](https://github.com/ColinGPT9/Grand-Theft-Auto-6-Clips-Kitty-Plugin) has
 its own plugin. [Write a plugin](#write-a-plugin) has the three commands to start one for
@@ -854,9 +854,8 @@ python -m clipskitty_sdk run quarkbloom-bursts --sample
 
 Clips Kitty 2.1.0 is the first release that runs plugins, and it comes with SDK 1.3.0.
 
-To have it written with you, open the new folder in Claude Code, Codex or another AI
-coding assistant and say what your game shows: `AGENTS.md` in it tells the assistant how
-plugins work, how to measure on your recording and what the rules are.
+To have it written for you by Claude Code, Codex or another AI coding assistant, follow
+[Make a plugin for your game](docs/developers/build-with-an-assistant.md) instead.
 
 **[Your first game pipeline](docs/developers/first-game-pipeline.md)** goes on from
 there, step by step, to a plugin installed in Clips Kitty and listed in its Marketplace.
@@ -945,7 +944,9 @@ It talks to the running engine over `127.0.0.1:8765`, so Clips Kitty has to be
 open, and it needs no API key of any kind: the model doing the clipping is the one
 on your own machine (or, if you chose one in Settings → AI, a cloud model on your own
 key, which the MCP client never sees). An agent skill for clients that support them is in
-[skills/clips-kitty/](skills/clips-kitty/).
+[skills/clips-kitty/](skills/clips-kitty/). A second one,
+[skills/clips-kitty-game-plugin/](skills/clips-kitty-game-plugin/), makes a
+[plugin for your game](docs/developers/build-with-an-assistant.md).
 
 ### Built with Clips Kitty
 

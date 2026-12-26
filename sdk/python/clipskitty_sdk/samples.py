@@ -250,6 +250,17 @@ def region_pixels(region, width: int, height: int) -> tuple[int, int, int, int]:
 # ---- a frame ------------------------------------------------------------------------------
 
 _PPM_HEADER = re.compile(rb"P6\s+(\d+)\s+(\d+)\s+(\d+)\s")
+# Kinds of file made for broadcasting, with no list of where the pictures are. FFmpeg's jump to a time lands there on
+# the next picture that doesn't build on others: seconds late, and nowhere near the end.
+_NO_LIST = frozenset({".ts", ".m2ts", ".mts", ".m2t", ".mpg", ".mpeg", ".vob"})
+_EARLY = 12.0  # recorders write such a picture at least every ten seconds
+
+
+def seek(video, at: float) -> tuple[list[str], list[str]]:
+    """FFmpeg's words before and after `-i VIDEO` that make its first picture
+    the one at `at` seconds, whatever kind of file it is."""
+    early = max(0.0, at - _EARLY) if Path(video).suffix.lower() in _NO_LIST else at
+    return (["-ss", f"{early:.6f}"] if early > 0 else []), (["-ss", f"{at - early:.6f}"] if at > early else [])
 
 
 def grab_frame(ffmpeg: str, video: Path, at: float) -> tuple[int, int, bytearray]:
@@ -257,9 +268,9 @@ def grab_frame(ffmpeg: str, video: Path, at: float) -> tuple[int, int, bytearray
     pixel, row by row). Raises SampleError."""
     # rgb24, as media.frames asks for: without it a 10-bit (HDR) video gives
     # a 16-bit picture.
-    command = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", f"{float(at):g}",
-               "-i", str(video), "-frames:v", "1", "-an", "-pix_fmt", "rgb24", "-f", "image2pipe", "-c:v", "ppm",
-               "-"]
+    before, after = seek(video, float(at))
+    command = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", *before, "-i", str(video), *after,
+               "-frames:v", "1", "-an", "-pix_fmt", "rgb24", "-f", "image2pipe", "-c:v", "ppm", "-"]
     try:
         done = subprocess.run(command, capture_output=True, timeout=120)
     except (OSError, subprocess.SubprocessError) as e:
@@ -331,4 +342,4 @@ def write_frame(ffmpeg: str, video: Path, at: float, out: Path,
 __all__ = ["BANNER_COLOUR", "BANNER_REGION", "BANNER_SECONDS", "INSTALLED_FFMPEG", "LOUD_SECONDS", "SAMPLE_HEIGHT",
            "SAMPLE_NOTE", "SAMPLE_VIDEO_SECONDS", "SAMPLE_WIDTH", "SCENE_CUTS", "SampleError", "beside_plugin",
            "grab_frame", "make_sample", "parse_region", "plugin_folder_holding", "png_bytes", "region_pixels",
-           "region_text", "sample_command", "sample_transcript", "transcript_path", "write_frame"]
+           "region_text", "sample_command", "sample_transcript", "seek", "transcript_path", "write_frame"]
