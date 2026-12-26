@@ -271,6 +271,27 @@ def test_without_a_title_the_animation_with_words_is_asked_about(desk, monkeypat
     assert chat([say(text="Gone.")], edits.call, "remove the title", **about("remove_title"))[0]["reply"] == chat_titles.NO_TITLE
 
 
+def test_muting_a_title_mutes_the_video(desk):  # noqa: F811
+    edits, screen = desk(document(**GO))
+    out, _ = chat([say((CHANGE, {"color": "red"}), ("clip_update", {"clipId": "c9", "patch": {"muted": True}}))], edits.call,
+                  "make the title red and mute it", **about("change_title", "sound"))
+    assert screen.raw["items"]["c1"]["sound"]["muted"] and "sound" not in screen.raw["items"]["c9"]
+    assert "The video's sound is now off." in out["reply"]
+
+
+def test_the_words_an_animation_shows(tmp_path, monkeypatch):
+    from video import hyperframes as hf
+
+    known = [{"id": "TXT", "type": "string"}, {"id": "SUB", "type": "string", "role": "content"}, {"id": "bg", "type": "string"},
+             {"id": "n", "type": "number"}, {"id": "ease", "type": "string", "role": "style"}]
+    monkeypatch.setattr(hf, "known_variables", lambda name: known)
+    monkeypatch.setattr(hf, "read_record", lambda folder, file: {"effect": "x", "variables": {
+        "TXT": "KAI", "SUB": "\u00a0", "bg": "#ff0000", "n": 3, "ease": "power"}})
+    assert chat_tools._animation_words(tmp_path, "a.mov") == "KAI"
+    monkeypatch.setattr(hf, "read_record", lambda folder, file: None)
+    assert chat_tools._animation_words(tmp_path, "a.mov") == ""
+
+
 def test_a_title_is_never_put_over_the_one_that_should_change(desk):  # noqa: F811
     edits, screen = desk(document(**GO))
     out, asked = chat([say(("title_add", {"start": 0, "style": {"content": "Your text", "color": "red"}})),

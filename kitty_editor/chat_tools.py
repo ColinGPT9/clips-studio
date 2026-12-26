@@ -1210,6 +1210,9 @@ class Edits:
         try:
             # A piece the model knows from before a cut is every piece it is now.
             each = window.now_ids(given["clipId"]) if name in (UPDATE, SPEED) and "clipId" in given else [None]
+            if name == UPDATE and any(c["id"] in each for c in self.titles()):
+                # A title has no sound: "make the title red and mute it" muted the title.
+                each = [c["id"] for c in main_pieces(window.view)]
             if not each:
                 return PIECE_GONE, {"said": PIECE_GONE}
             changed = False
@@ -1414,9 +1417,10 @@ def _animation_words(data_dir, file: str) -> str:
 
         record = hf.read_record(animations_dir(data_dir), file) or {}
         values = record.get("variables") or {}
-        shown = [v["id"] for v in (hf.known_variables(record.get("effect") or "") or ())
-                 if v.get("role") == "content" and v.get("type") == "string"]
-        return " ".join(" ".join(str(values.get(i) or "") for i in shown).split())[:60]
+        # A catalog block gives its variables no role; a colour or an address is no words.
+        shown = [str(values.get(v["id"]) or "") for v in (hf.known_variables(record.get("effect") or "") or ())
+                 if v.get("role") in (None, "content") and v.get("type") == "string"]
+        return " ".join(" ".join(x for x in shown if re.search(r"[^\W\d_]", x) and not re.match(r"#|\w+:|\w+\(", x)).split())[:60]
     except Exception:
         return ""
 
