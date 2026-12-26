@@ -5,6 +5,7 @@ sites are the stand-ins on 127.0.0.1; the desktop app is played here."""
 
 import json
 import re
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -475,6 +476,18 @@ def test_a_person_who_asks_gets_an_answer_from_now(world):
     assert world.ask("POST", "/clipto/campaigns/add", {"campaign": link}, status=409)
     new["status"] = "active"
     assert world.ask("POST", "/clipto/campaigns/add", {"campaign": link})["channel"] == {"platform": "twitch", "channel": "tidewalker"}
+
+
+def test_typing_while_the_lists_are_still_being_read_reads_none_twice(world):
+    _campaigns(world)
+    world.clipto.look.web.every = 0.2       # between two pages of a site
+    opened = threading.Thread(target=world.ask, args=("GET", "/clipto/campaigns"))
+    opened.start()
+    _until(lambda: world.sites.asked("cr"))
+    assert [c["name"] for c in world.ask("GET", "/clipto/campaigns?q=moonp")["campaigns"]] == [ONE]
+    opened.join()
+    lists = [p for p in world.sites.asked("cr") if not p.startswith("/c/campaigns/")]
+    assert len(lists) == len(set(lists))
 
 
 def test_a_site_that_cant_be_reached_answers_from_the_list_there_is(world):

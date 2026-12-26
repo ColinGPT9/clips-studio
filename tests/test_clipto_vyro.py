@@ -27,6 +27,7 @@ from fakes.vyro_standin import PROBLEMS, campaign
 from test_clipto_joined import HOUR, Joined
 from test_clipto_page import world as page_world  # noqa: F401
 
+from campaigns import lookup
 from core.state import StateDB
 from server import clipto, clipto_vyro
 from server import clipto_links as cl
@@ -429,6 +430,24 @@ def test_a_campaign_that_closes_ends_after_two_readings(tmp_path, monkeypatch, w
     desk.until(HOUR, every=300)
     assert not world.woop.posts and not desk.links_in()
     assert len([p for p in world.sites.vyro.asked("public") if p == "/campaigns.md"]) <= 5
+
+
+def test_a_list_that_lacks_a_campaign_for_some_minutes_does_not_end_it(tmp_path, monkeypatch, world):
+    """The app's reading misses it, and so does one a person asks for three minutes later."""
+    one = world.sites.vyro.add(night())
+    desk = waiting_to_post(tmp_path, monkeypatch, world)
+    look = desk.runner.home.look
+    one["listed"] = False
+    for _ in range(120):
+        desk.round(60)
+        if first := clipto._facts(desk.campaign()).get("over"):
+            break
+    desk.now += 180
+    desk.run(lambda d: look.refresh(d, only=lookup.SHORT, older=120))
+    assert desk.run(lambda d: d.clipto_lists())["vyro_read"] > first
+    one["listed"] = True
+    desk.until(2 * HOUR, every=600)
+    assert not desk.campaign()["ended_at"] and "over" not in clipto._facts(desk.campaign())
 
 
 @pytest.mark.parametrize("how", ["odd", "down"])
