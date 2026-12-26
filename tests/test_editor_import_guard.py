@@ -324,10 +324,12 @@ def test_the_worker_and_the_database_never_import_the_package():
 # worker asks it one thing, inside the function that re-renders a clip).
 
 KITTY = ROOT / "kitty_editor"
-KITTY_FILES = ("__init__.py", "animations.py", "automation.py", "build.py", "chat_captions.py", "chat_titles.py", "chat_tools.py", "doc.py", "fastbase.py", "intake.py",
-               "languages.py", "live.py", "ops.py", "peaks.py", "phone.py", "registry.py", "relayout.py", "saved.py",
+KITTY_FILES = ("__init__.py", "animations.py", "automation.py", "build.py", "chat_captions.py", "chat_titles.py", "chat_tools.py", "doc.py",
+               "fastbase.py", "intake.py", "languages.py", "live.py", "ops.py", "peaks.py", "phone.py", "registry.py", "relayout.py", "saved.py",
                "sections.py", "reframe.py", "voiceover.py")
 KITTY_ASKS_INSIDE_A_FUNCTION = {
+    # The words an animation shows, from its own record, so that a reply can name it.
+    "chat_tools.py": {"video.hyperframes"},
     "registry.py": {"core.binaries"},
     # core.modes, video.encoding: the base's layout and its encoder settings; video.asd and
     # video.tracker: the full render's models loaded while it cuts (K-D24); video.fonts: the
