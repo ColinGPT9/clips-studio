@@ -281,6 +281,28 @@ def test_the_model_is_told_once_which_tool_takes_an_animation_off(desk):  # noqa
     assert sum(m.get("content") == agent.WANTS_IT_OFF for m in asked[-1]) == 1
 
 
+@pytest.mark.parametrize(("color", "now"), [("red", "red"), ("#0f0", "green"), ("shiny", "white")])
+def test_a_new_titles_colour_by_its_name(desk, color, now):  # noqa: F811
+    edits, screen = desk()
+    edits.call("title_add", {"start": 5, "style": {"content": "WOW", "color": color}})
+    assert titles(screen)[0][1] == now
+
+
+def test_a_title_tool_for_an_animation_is_told_the_right_one(desk):  # noqa: F811
+    edits, screen = desk(document(**GO, c7=picture("top", 4, 3, kittyAnimation="a.mov")))
+    _, asked = chat([say(OFF)], edits.call, "delete the lower third", **about("remove_animation"))
+    assert asked[1][-1]["content"] == agent.WANTS_IT_OFF and screen.rev == 0
+
+
+def test_a_number_in_the_words_is_no_time():
+    def wish(message, start):
+        answers = iter([{"about": ["words"]}, {"words": "TOP 5", "start": start}])
+        return agent.title_wished(f"The person wrote:\n{message}", "", 20, lambda p, s: json.dumps(next(answers)))
+
+    assert wish("add a title TOP 5", 5) == wish("add a title TOP 5", 2) == {"words": "TOP 5"}
+    assert wish("put TOP 5 on the screen at 15 seconds", 15) == {"words": "TOP 5", "start": 15}
+
+
 def test_muting_a_title_mutes_the_video(desk):  # noqa: F811
     edits, screen = desk(document(**GO))
     out, _ = chat([say((CHANGE, {"color": "red"}), ("clip_update", {"clipId": "c9", "patch": {"muted": True}}))], edits.call,

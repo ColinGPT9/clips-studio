@@ -1203,6 +1203,14 @@ class Edits:
                 window.sound_only(given["patch"])
             except No as e:
                 return f"That was refused: {e}", {"said": f"That was refused: {e.plain}"}
+        if name == TITLE and isinstance(given.get("style"), dict) and given["style"].get("color"):
+            # The editor takes no colour by name, and then adds nothing.
+            style = dict(given["style"])
+            try:
+                style["color"] = chat_titles.color(style["color"])
+            except chat_titles.CantChange:
+                del style["color"]
+            given["style"] = style
         if name == CUT:
             return self.cut_out(given)
         if name in (CHANGE, TAKE_OFF):

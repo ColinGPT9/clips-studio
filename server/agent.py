@@ -549,7 +549,7 @@ def words_given(said: str, look) -> bool:
 WISH_KINDS_SYSTEM = (
     "A person told the assistant of a video editor {what}. {there} Which of these do they say something about? List each one "
     'they do, and no other. words: the text it should show ("change it to GG", "that says GG"). color: its colour. size: '
-    "bigger or smaller. place: top, middle, bottom, higher or lower ('on the screen' is no place). start: from which second "
+    "bigger or smaller. place: where on the picture it should be (top, middle, bottom, higher, lower). start: from which second "
     'on it should show ("at 5 seconds"). seconds: how long it should show ("for 6 seconds", "2 seconds longer"). else: anything '
     'else, like bold, a font, an outline, an effect, or nothing clear ("make it look better", "add a title"). '
     'Answer as JSON: {{"about": ["..."]}}')
@@ -585,6 +585,10 @@ def title_wished(said: str, title: str, length: float, look) -> dict | None:
         said_so = " ".join(WISHES[k][0].format(new="new ") if k == "words" and title else WISHES[k][0].format(new="") for k in keys)
         got = ask(WISH_SYSTEM.format(what=what, there=there, keys=said_so),
                   {"type": "object", "required": keys, "properties": {k: WISHES[k][1] for k in keys}})
+        if timed and "start" not in about:              # the 5 of "TOP 5" is no time
+            numbers = _any(_seconds_said(said.rpartition("\n")[2].replace(str(got.get("words") or "\n"), " ")))
+            if not any(_same(float(got.get("start") or 0), n) for n in numbers):
+                got.pop("start", None)
         return {k: got[k] for k in keys if got.get(k) not in ("", None)}
     except (AttributeError, KeyError, TypeError, ValueError):
         return None
@@ -1987,6 +1991,8 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                 "title_add", "title_change", "title_remove", "remove_animations", "add_animation", "set_clip_text", "cut_out"):
             return None
         there = editing.titles()
+        if name in ("title_change", "title_remove") and there and wanted() == {"remove_animation"} and editing.animations():
+            return "tell", WANTS_IT_OFF
         if name == "add_animation":         # an effect called zoom moves nothing in the video
             got = wanted()
             if got == {"remove_animation"}:             # "yes" to NO_TITLE_BUT
