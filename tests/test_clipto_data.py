@@ -10,6 +10,7 @@ import threading
 
 import pytest
 
+from campaigns.queue import campaign_posts, watch_posts
 from core.state import CLIPTO_COLUMNS, StateDB
 
 PAGE = "https://campaigns.example/c/campaigns/"
@@ -168,3 +169,67 @@ def test_two_threads_never_lose_each_others_half(tmp_path):
     db = StateDB(path)
     assert failed == [] and db.clipto_signin() == {"site": "ended", "api": "ended"}
     db.close()
+
+
+# ---- a library that grows for years ------------------------------------------------------------
+
+
+def _video(db, watch, video, campaign, publish_state, post, **more):
+    """A campaign's video with one post for it. Its number."""
+    db.insert_watch_item(video, watch_id=watch, state="queued")
+    db.conn.execute("UPDATE watch_items SET clipto_state = 'campaign', clipto_campaign_id = ?, publish_state = ? WHERE video_id = ?",
+                    (campaign, publish_state, video))
+    clip = db.conn.execute("SELECT COALESCE(MAX(clip_id), 0) + 1 FROM clip_publishes").fetchone()[0]
+    db.record_clip_publish(clip, "tiktok", {"video_id": video, "start_s": 0, "end_s": 30, "state": post,
+                                            "campaign_id": campaign, **more})
+    return db.conn.execute("SELECT id FROM watch_items WHERE video_id = ?", (video,)).fetchone()[0]
+
+
+def test_only_videos_something_can_become_of_are_settled(db):
+    watch, one, other = db.insert_watch("youtube", "UC1"), db.insert_campaign("Mine"), db.insert_campaign("Other")
+    _video(db, watch, "out", one, "done", "published")
+    _video(db, watch, "failed", one, "done", "failed")
+    _video(db, watch, "of another", one, "done", "queued", campaign_id=other)
+    left = [_video(db, watch, "making", one, "", "published"),
+            _video(db, watch, "off", one, "off", "published"),
+            _video(db, watch, "tried again", one, "done", "failed", retry_at="2026-01-01T00:00:00+00:00"),
+            *(_video(db, watch, state, one, "done", state) for state in ("queued", "processing", "sending", "waiting_space"))]
+    assert [item["id"] for item in db.clipto_items_to_settle()] == left
+
+
+def test_only_links_whose_review_is_due_are_read(db):
+    campaign, now, day = db.insert_campaign("Mine"), 1_800_000_000.0, 86400
+
+    def link(start, status="confirmed", due=now, sent=now - day, by="app"):
+        db.insert_submission(campaign, "vid", start, start + 30, "tiktok", method="browser")
+        db.conn.execute("UPDATE campaign_submissions SET status = ?, next_attempt_at = ?, sending_started_at = ?, sent_by = ? "
+                        "WHERE start_s = ?", (status, due, sent, by, start))
+
+    link(0, due=now + 1)
+    link(1, sent=now - 30 * day)
+    link(2, by="user")
+    link(3, status="failed")
+    link(4)
+    link(5, status="rejected", due=now - 5)
+    link(6, status="awaiting_confirmation", due=now - 9, sent=now - 30 * day + 1)
+    assert [row["start_s"] for row in db.site_submissions_to_review(now, 30)] == [6, 5, 4]
+
+
+def test_no_question_reads_every_post_there_is(tmp_path):
+    """Asked for each video there ever was, every few seconds: with a whole
+    reading of the posts each time, that grew with the square of the library."""
+    db = StateDB(tmp_path / "state.db")
+    db.conn.execute("DROP INDEX idx_clip_publishes_video")      # a library from before
+    db.close()
+    db, asked = StateDB(tmp_path / "state.db"), []
+    item = {"video_id": "vid", "clipto_campaign_id": 1}
+    db.conn.set_trace_callback(asked.append)
+    db.clipto_items_to_attach()
+    db.clipto_items_to_settle()
+    db.clipto_campaigns_to_read()
+    campaign_posts(db, item, ("published",))
+    watch_posts(db, item, ("published",))
+    db.conn.set_trace_callback(None)
+    plans = [" / ".join(row["detail"] for row in db.conn.execute(f"EXPLAIN QUERY PLAN {sql}")) for sql in asked]
+    db.close()
+    assert len(plans) == 5 and all("idx_clip_publishes_video" in plan for plan in plans), plans

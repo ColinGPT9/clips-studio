@@ -295,18 +295,17 @@ class Page:
         return "" if publish_settings(watch).platforms else NO_PLACES
 
     def picked(self, d: StateDB, watch) -> list[dict]:
-        pages = {sites.campaign_uuid(r["address"]): r["name"] for r in d.clipto_pages() if r["site"] != sites.REACH}
-        out = []
-        for address in json_field(watch["clipto_links"], []):
+        links, out = json_field(watch["clipto_links"], []), []
+        pages = {sites.campaign_uuid(r["address"]): r["name"] for r in d.clipto_pages() if r["site"] != sites.REACH} if links else {}
+        for address in links:
             if uuid := sites.campaign_uuid(address):
                 row = d.site_campaign(sites.site_of(uuid), uuid)
                 out.append({"uuid": uuid, "address": address, "name": row["name"] if row else pages.get(uuid) or ""})
         return out
 
     def view(self, d: StateDB, watch) -> dict:
-        left = clipto_links.left(d, watch["id"])
         return {"on": watch["clipto"] == "on", "without": watch["clipto_without"], "links": self.picked(d, watch),
-                "left": left if watch["clipto_stopping"] else {"posts": 0, "links": 0},
+                "left": clipto_links.left(d, watch["id"]) if watch["clipto_stopping"] else {"posts": 0, "links": 0},
                 "in": d.conn.execute(
                     "SELECT COUNT(*) FROM campaign_submissions s JOIN watch_items i ON i.video_id = s.video_id "
                     "AND i.clipto_campaign_id = s.campaign_id WHERE i.watch_id = ? AND s.status IN (?, ?, ?)",
@@ -327,8 +326,8 @@ class Page:
         def add(at: float, what: str, campaign: str = "", address: str = "", detail: str = "", **more) -> None:
             out.append({"at": at, "what": what, "campaign": campaign, "address": address, "detail": detail, **more})
 
-        for c in d.conn.execute("SELECT * FROM campaigns c WHERE site != '' AND EXISTS (SELECT 1 FROM watch_items i "
-                                "WHERE i.watch_id = ? AND i.clipto_campaign_id = c.id)", (watch_id,)):
+        for c in d.conn.execute("SELECT * FROM campaigns c WHERE site != '' AND id IN (SELECT i.clipto_campaign_id "
+                                "FROM watch_items i WHERE i.watch_id = ?)", (watch_id,)):
             address = sites.campaign_address(c["site_id"])
             if c["join_state"] == "joined":
                 add(json_field(c["facts"], {}).get("joined_at") or _at(c["created_at"]), "joined", c["name"], address)
