@@ -11,8 +11,9 @@ Recipes are on one page, the [signals cookbook](https://github.com/ColinGPT9/cli
 | Sign | Call | Recipe |
 |---|---|---|
 | A number that only goes up, beside a clock that counts up | `counters.read`, then `board.runs` or `board.changes` | [Read a score](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/signals-cookbook.md#read-a-score-or-another-number-on-the-screen) |
-| Any other number: money, lives, health, a score without a clock | the recipe's own code; you teach it the digits | [A number without a clock](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/signals-cookbook.md#a-number-without-a-clock) |
-| A banner, a bar, a tinted screen | `media.frames` with a region, `signals.colour_share` | [A colour share](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/signals-cookbook.md#a-colour-share) |
+| How full a bar is: life, a boss's health, progress | the recipe's own code: the bar's edge, and a filling in one piece | [How full a bar is](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/signals-cookbook.md#how-full-a-bar-is) |
+| Any other number: money, lives, a score without a clock | the recipe's own code; you teach it the digits | [A number without a clock](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/signals-cookbook.md#a-number-without-a-clock) |
+| A banner, a tinted screen | `media.frames` with a region, `signals.colour_share` | [A colour share](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/signals-cookbook.md#a-colour-share) |
 | An icon at a fixed place | the same, with a small region | [An icon by colour](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/signals-cookbook.md#an-icon-by-colour-at-a-fixed-spot) |
 | The screen goes dark or bright | `signals.brightness`, `signals.difference` | [A brightness change](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/signals-cookbook.md#a-brightness-change) |
 | It gets loud | `media.loudness`, `signals.spikes` | [A loudness spike](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/signals-cookbook.md#a-loudness-spike) |
@@ -42,7 +43,11 @@ frame is from it with `signals.difference`. Something that moves behind the sign
 - Replays and kill cams: the same moment twice.
 - Watching a team mate or another player after you are out: their numbers, not yours.
 
-So count a sign only while something the game always shows during play is there too.
+- The player's display moves: another character, another screen size, a webcam in front of it. Then the box shows
+  the game's world, and grass can pass for a green bar.
+
+So count a sign only in a look where something beside it that never changes is there too, such as the bar's edge
+or a symbol.
 
 ## Matches with a score and a clock
 
@@ -65,7 +70,7 @@ Tower defence, survival, city builders, idle and money games, arcade scores.
 
 - **Marks a great moment:** much of it goes or comes at once: a huge purchase, half of the lives gone.
   Often a bar as well: a boss's health, a wave's progress.
-- **Read it with:** the number recipe. For a bar, `signals.colour_share` of its region says about how full it is.
+- **Read it with:** the number recipe, or the bar recipe. `signals.colour_share` alone can't tell a bar from grass.
 - **Fools it:** things that fly over the number or the bar; a covered digit makes a million look like a thousand; the number slides aside when a
   panel opens; a cut to another game. Measure "big" against what the player has at that time.
 - **The end of the game** often covers the numbers. Look for a sign of the won and the lost screen.
@@ -76,15 +81,17 @@ Action role-playing games, online role-playing games and their raids, dungeon cr
 
 - **Marks a great moment:** a wide health bar at the top or bottom appears, empties and goes. A death
   often darkens or tints the whole screen, with one big line of text in the middle.
-- **Read it with:** `signals.colour_share` of the bar's region, a few times a second. Bar almost empty,
-  then gone, and the player's own health still there: the boss is dead. For a death screen,
+- **Read it with:** the bar recipe, a few times a second. Text printed on a bar hides where it ends: measure a
+  strip above or below the text, and compare with the value when the game writes one. Bar almost
+  empty, then gone, and the player's own health still there: the boss is dead. For a death screen,
   `signals.brightness` of the whole picture and the colour of the middle.
 - **Fools it:** the bar hides in a menu or a cut scene and comes back; it goes when the player dies too;
   a second phase fills it again. Dark caves and loading screens look like a death. In a hard game the
   person dies often: ask which deaths they want, perhaps only the ones with a scream.
 - **In online role-playing games** players often move and restyle their own display. What you measure is
   this person's screen: say so in `README.md`, and look for a sign the game draws itself, such as a
-  message in the middle.
+  message in the middle. Some games also redden the picture's edges at low life: good beside the bar, not
+  enough alone, since other things are red too. Another character of the same player can have another display.
 
 ## Battle royale and kill messages
 
@@ -150,5 +157,8 @@ Clips Kitty hands a plugin what was said when `clipskitty.yaml` has `transcript`
    Kitty keeps its files** shows. Its last `end` has to be close to the recording's length.
 3. `run` takes it as it is, beside `--video`: `--transcript "C:/.../transcripts/local_1a2b3c.json"`.
 
-Don't install a speech program instead. It writes some words differently from Clips Kitty, and your
+**Words don't tell a mood.** People complain with the same words they joke with. Count how many of the places a
+word finds this person would post. Under half: leave that kind out or score it low, and say so.
+
+Don't install a speech program instead of Clips Kitty's file. It writes some words differently, and your
 plugin gets Clips Kitty's. Without the file you can't measure words, so say that they are untested.

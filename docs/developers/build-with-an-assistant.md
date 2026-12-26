@@ -73,6 +73,7 @@ I have never made a plugin: do the technical part yourself and use plain words w
 ## Is it good?
 
 - It found most of your moments, and you know why it missed the others.
+- What it says about a moment is true. When it says "3 kills" or "a fifth of your life left", you see that in the video.
 - You would post most of the other moments it found. A few dull ones are normal; a menu or a loading screen is a mistake.
 - It did well on **a recording it was not made with**. This counts most. A plugin can be perfect on its own recording and wrong everywhere else.
 - It says what it can't see. No plugin sees everything. The SDK can't read words on the screen, for example, or tell a laugh from a shout.

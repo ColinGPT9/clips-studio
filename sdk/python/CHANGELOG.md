@@ -14,6 +14,7 @@ Clips Kitty 3.0.0 has the entries from "Connected accounts" down already, though
 - `signals.around(..., keep="end")` cuts the lead-in of a moment that is too long, and not its end.
 - `media.loudness` gives an empty list for a video without a sound track, as it always said. It raised a `MediaError`, so a plugin that listens stopped on such a video.
 - `validate` and `run` warn when a plugin imports `counters` while its `requires.clips_kitty` still lets in a Clips Kitty that doesn't have it (`lint.NOT_YET_IN`).
+- `listing` refuses a template's placeholder in `LICENSE` too. The plugin would have been published as "Copyright (c) your-github-name".
 - `new` says the plugin's id. It comes from the publisher and the folder's name, not from `--name`.
 - `run` and `testing.run_plugin` tell the plugin when its time is up, as Clips Kitty does, so `--timeout` shows what it does with a short limit.
 - The sample video's banner and icon go at 27 seconds sharp, not one picture later.

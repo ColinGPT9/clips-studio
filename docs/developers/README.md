@@ -99,7 +99,7 @@ Clips Kitty                              your pipeline
 - [Pipeline development](pipeline-development.md): the contract, what you receive and return, testing.
 - [Steps](steps.md): find, understand, rate and edit: which plugin does which step, how their answers combine, and how a suggested edit waits for the creator.
 - [SDK](sdk.md): the Python helper (`clipskitty_sdk`), every call and command.
-- [Signals cookbook](signals-cookbook.md): recipes for reading a game's video: a region's frames, colours, brightness, a score, money or lives on the screen, loudness, scene cuts, words said, the local model.
+- [Signals cookbook](signals-cookbook.md): recipes for reading a game's video: a region's frames, colours, brightness, a score, money, lives or a life bar on the screen, loudness, scene cuts, words said, the local model.
 - [Plugin manifest](plugin-manifest.md): every field of `clipskitty.yaml`.
 - [Plugin development](plugin-development.md): install, update, roll back and remove, as a user and through the API.
 - [Model references](model-references.md) and [Hugging Face](hugging-face.md): naming models, one shared copy.

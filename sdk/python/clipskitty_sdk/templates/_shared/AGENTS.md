@@ -11,7 +11,7 @@ Commands are written for Windows (`py -m clipskitty_sdk`). Where `py` starts ano
 They know the game or the show; you know the code. Ask for what you don't have yet:
 
 - which game, sport or show, and which moments are worth a clip
-- a recording of it on this PC, and a second one for the last check, best another map or a game that went badly. If there is only one, say at the start that the plugin may pick wrong moments in the next video, ask for another, and go on meanwhile
+- a recording of it on this PC, and a second one for the last check, best another map or a game that went badly. Build with one and don't open the other before step 6. If there is only one, say now that the plugin may pick wrong moments in the next video, and go on
 - a few of those moments, with their times
 
 Then measure on the recording. Don't go by what you remember about the game.
@@ -19,9 +19,13 @@ Then measure on the recording. Don't go by what you remember about the game.
 1. Look at the whole recording as pages of small pictures with their times, `py -m clipskitty_sdk sheet "C:/Videos/match.mp4" --out ../sheet`, then at the seconds around each moment (`--from 85 --to 100 --every 1`). `py -m clipskitty_sdk frame "C:/Videos/match.mp4" --at 95 --region "0.30,0.10,0.40,0.10" --out ../frame.png` is one picture in full size with a box around a part of the screen: left, top, width and height, from 0 to 1.
 2. Find a sign that is there every time and at no other time: a banner, an icon, a colour, a number that goes up, a crowd that gets loud, a word that is said.
 3. Write the smallest check for that sign and run it on the whole recording: `py -m clipskitty_sdk run . --video "C:/Videos/match.mp4"`.
-4. Teach it to say no. A recording also holds menus, loading screens, cuts and other maps. Count a sign only while the game's own display (a number or icon that is always there) is on the screen too. A number that jumps because the video was cut is no event: check with `media.scene_cuts`. When you can't read what you need to be sure, leave the moment out.
-5. Compare with the person's moments, and look at a picture of each one you found that isn't on their list. Tell them how many were right, missed and wrong, with the times.
-6. Run it on the second recording without changing anything. Those numbers are the honest result: put them in `README.md`, with what the plugin can't see. With only one recording, there is no such result yet: say that there and in your last message.
+4. Teach it to say no. A recording also holds menus, loading screens, cuts and other maps.
+   - Count a sign only in a look where something beside it that never changes is there too: the edge of the bar, an icon, a name. Ask for that for every kind of moment. A shape or a line will do, a count of coloured pixels won't: when the display is gone, grass is a green life bar.
+   - Two things belong together only when no cut lies between them: a small `board.apart(a, b)`, never `b - a`; without `counters`, no `media.scene_cuts` between them. The same goes for a value read around an event.
+   - What is behind a number or icon changes with the map. Compare only the sign itself, and test it on a dark, a light and a busy ground.
+   - When you can't read what you need to be sure, leave the moment out.
+5. Compare with the person's moments, and look at pictures of every one you found. Is its reason true? A number in it has to be the one in the picture at that second. Tell them how many were right, missed and wrong, with the times.
+6. Run it on the second recording without changing anything. Say in how much of it the sign could be read, and open five pictures where it couldn't: if you can read it there, the reader is wrong, not the video. Those numbers are the honest result: put them in `README.md`, with what the plugin can't see. With only one recording, there is no such result yet: say that there and in your last message.
 
 A kind of moment that is in no recording is a guess. Say so in the `description` in `clipskitty.yaml` too, and score it lower than the ones you saw.
 
@@ -36,6 +40,7 @@ A kind of moment that is in no recording is a guess. Say so in the `description`
 - Measure big and small against what the player has at that time, such as half of the money or a third of the lives, not with a fixed number from one recording.
 - Look at how a game ends. A won or lost screen often covers the numbers, so it needs a sign of its own. If you can't find one, say so in `README.md` and to the person.
 - Finding nothing is a fine answer. Never fill up with guesses.
+- When less than half of the video could be read, say so in the note: "The score could be read in a third of this video, so moments may be missing."
 - When the plugin can't go on, call `job.fail` with a sentence the creator can do something with.
 - Write files only in `job.output_dir`, and open text files with `encoding="utf-8"`. Keep recordings, pictures and virtual environments outside this folder. Clips Kitty copies everything in it when it installs the plugin. Leave `TEMPLATE-LICENSE.txt` as it is.
 
@@ -67,7 +72,7 @@ List each `label` under `events` in `clipskitty.yaml`.
 
 ## When the game shows a score and a clock
 
-Use `counters`, not your own digit reading: it gives the time of every change of a number such as kills, goals or laps. It needs a clock that counts up and numbers that only go up. It can't read a countdown. For money, lives or health, start from the [recipe for a number without a clock](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/signals-cookbook.md#a-number-without-a-clock), which also says when not to believe a number.
+Use `counters`, not your own digit reading: it gives the time of every change of a number such as kills, goals or laps. It needs a clock that counts up and numbers that only go up. It can't read a countdown. For money or lives, start from the recipe for [a number without a clock](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/signals-cookbook.md#a-number-without-a-clock), for a life bar from [how full a bar is](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/signals-cookbook.md#how-full-a-bar-is). Both say when not to believe what you read.
 
 Measure first, on a recording where the game fills the picture, with `frame --region`: the clock's box exactly around its text (`12:34`), and a number's box with room for one more digit and nothing else in it. This one works on the SDK's drawn scoreboard; put your game's regions in (`numbers={"home": "...", "away": "..."}` is two single numbers):
 
@@ -143,7 +148,7 @@ job.finish(notes="")
 
 | Command | What it does |
 |---|---|
-| `py -m clipskitty_sdk sheet "C:/Videos/match.mp4" --every 15 --out ../sheet` | Pages of small pictures of the recording, each with its time. `--region` shows only a part of the screen, `--wide 1500` makes it big enough to read. |
+| `py -m clipskitty_sdk sheet "C:/Videos/match.mp4" --every 15 --out ../sheet` | Pages of small pictures, each with its time. `--region` shows a part of the screen, `--wide 1500` makes it readable. |
 | `py -m clipskitty_sdk validate .` | Checks `clipskitty.yaml` and the code as Clips Kitty does. Run it after every change. |
 | `py -m clipskitty_sdk run . --sample` | Runs the plugin on a 40-second test video: a red banner and a loud sound from 22 to 27 s, and the words "quark burst". |
 | `py -m clipskitty_sdk run . --video "C:/Videos/match.mp4" --set "name=value"` | Runs it on a recording as Clips Kitty would, and prints each moment with its reason. |
@@ -158,7 +163,7 @@ Once the plugin is for a real game, the sample video no longer has anything for 
 
 Anyone can post a plugin in Clips Kitty's Marketplace. This is the person's step: don't push, post or open a pull request unless they ask.
 
-1. They put their GitHub name in place of `your-github-name` in `clipskitty.yaml` and `README.md`, and make an empty public repository on GitHub with this folder's name. Then, in this folder:
+1. They put their GitHub name in place of `your-github-name` in `clipskitty.yaml`, `README.md` and `LICENSE`, and make an empty public repository on GitHub with this folder's name. Then, in this folder:
 
    ```powershell
    git init -b main
@@ -168,7 +173,7 @@ Anyone can post a plugin in Clips Kitty's Marketplace. This is the person's step
    git push -u origin main
    ```
 
-   Uploading the files on GitHub's page is not enough: `listing` reads this folder's git repository. If `git commit` asks who they are, it prints the two lines to run. The e-mail address given there is public; GitHub has one that hides theirs, under Settings, Emails.
+   Uploading the files on GitHub's page is not enough: `listing` reads this folder's git repository. If `git commit` asks who they are, it prints the two lines to run. The e-mail address given there is public; GitHub has one that hides theirs, under Settings, Emails. The first `git push` usually opens a page to sign in to GitHub.
 2. In the folder above this one: `py -m clipskitty_sdk listing FOLDER --section gaming/generic --open` writes the listing and opens the page to post it on.
 
 Before each new version, raise `version` in `clipskitty.yaml` and add a line to `CHANGELOG.md`.

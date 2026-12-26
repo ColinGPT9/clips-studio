@@ -358,7 +358,7 @@ python -m clipskitty_sdk listing quarkbloom-bursts --section gaming/generic --op
 
 ## Where to go next
 
-- [Signals cookbook](signals-cookbook.md): a region's frames, colours, brightness, an icon, a score, money or lives, loudness, scene cuts, words said, and asking the creator's local model about a frame.
+- [Signals cookbook](signals-cookbook.md): a region's frames, colours, brightness, an icon, a score, money or lives, a life bar, loudness, scene cuts, words said, and asking the creator's local model about a frame.
 - [SDK](sdk.md): every call and command.
 - [Steps](steps.md): find, understand, rate and edit, and how their answers combine.
 - [Troubleshooting](troubleshooting.md): the messages, and what to do.

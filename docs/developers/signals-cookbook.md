@@ -1,6 +1,6 @@
 # Signals cookbook
 
-Small recipes for reading a game's video: what is on one part of the screen, what the score or another number says, how bright or loud it is, where the scenes cut, what is said, and what the creator's local model sees. Each recipe is a whole `src/main.py` that runs as written, and each says what it found on the SDK's sample video, how long that took, and how it fails.
+Small recipes for reading a game's video: what is on one part of the screen, what the score or another number says, how full a bar is, how bright or loud it is, where the scenes cut, what is said, and what the creator's local model sees. Each recipe is a whole `src/main.py` that runs as written, and each says what it found on the SDK's sample video, how long that took, and how it fails.
 
 > Clips Kitty 2.1.0 is the first release that runs plugins, and it comes with SDK 1.3.0.
 
@@ -10,7 +10,7 @@ Every recipe here **needs SDK 1.2.0**, which added `media`, `signals`, `text` an
 
 **The sample video** is 40 seconds of 640x360: a red banner at the top (the region `0.30,0.10,0.40,0.10`) and a white square in the top right corner from 22 to 27 s, a loud sound from 22 to 27 s, scene cuts at 10, 20 and 30 s, and a transcript that says "quark burst" from 21 to 26 s. `python -m clipskitty_sdk sample sample.mp4` writes it.
 
-**The costs** were measured on the sample, on the Linux PC these pages were checked on, with FFmpeg 6.1.1 (reading a score or a number: on a Windows PC). They grow with the length of the video.
+**The costs** were measured on the sample, on the Linux PC these pages were checked on, with FFmpeg 6.1.1 (reading a score, a number or a bar: on a Windows PC). They grow with the length of the video.
 
 **A recording holds more than the game.** There are menus, loading screens, cuts, other maps and things that cover the screen in it, and any of them can look like your sign. The recipes are short, so most of them don't check for that. In your plugin, count a sign only while something the game always shows during play is on the screen too, and leave a moment out when you can't be sure.
 
@@ -246,6 +246,7 @@ Most of the work is knowing when **not** to believe the number:
 - **Nothing is compared across a cut**, or across more than a second without the number. After a cut it may be another game, another map or a menu.
 - **A low number that shows only once** is kept when the picture changes right after it, because a lost game often ends that way. It gets a lower score. Anywhere else it is left out.
 - **Big and small are measured against what the player has at that time**, not with a fixed number from one recording.
+- **Only the digit itself is compared**, cut out from what is behind it. A picture of the whole box, map and all, fails on the next map.
 
 **Try it without a game first.** Save this as `purse.py` in the folder that holds your plugin's folder, not inside it, and run it with `py purse.py` (bash: `python purse.py`). It draws `purse.mp4`, a minute of a made-up game's money: a big purchase at 12 seconds, a covered number from 20 to 22, a cut to another map at 30, and nearly everything lost at 44, half a second before the game is over.
 
@@ -458,6 +459,108 @@ for digit in "0123456789":
 - **On the sample:** nothing, "The number couldn't be read in this video." On `purse.mp4`: two moments, 4.0 to 16.0 s, "it falls from 48,343 to 9,506 at 12 s", with the score 90, and 36.0 to 48.0 s, "it falls from 1,119 to 85 at 44 s", with 65. The covered number and the cut give none.
 - **Cost:** 2 s on the minute of `purse.mp4`. Two minutes of a real 1080p recording took 13 s, so an hour takes about 6 minutes. Nearly half of that is `media.scene_cuts`, which looks at the whole picture.
 - **How it fails:** digits that touch each other or something as bright as they are can't be told apart, so that look is unknown. On the real recording, with a busy picture behind the number, about half of the looks could be split into digits. A number that moves when a panel opens needs a box for each place. A fall that takes longer than 3 seconds isn't one fall here. A bright flash can count as a cut and hide a real fall. A digit covered for more than 5 seconds passes for a fall. A panel that covers the number without changing much of the picture, as some GAME OVER signs do, needs a check of its own for that panel: look at how a won and a lost game end.
+
+## How full a bar is
+
+A life bar, a boss's health, a wave's progress. How much of a region has the bar's colour isn't enough: when the bar is hidden or stands elsewhere, the region shows the game's world, and a few tufts of grass look like a green bar that is nearly empty. So this recipe asks for two more things in every look: the bar's edge, which is always there, and a filling that is **one piece from the left end**. Without them it says `None`, which is not the same as an empty bar.
+
+**Try it without a game first.** Save this as `bar.py` in the folder that holds your plugin's folder, not inside it, and run it with `py bar.py` (bash: `python bar.py`). It draws `bar.mp4`, a minute of a made-up game: life falls to 18% at 22 seconds and is back at 26. From 40 to 50 there is a meadow and no bar. At 50 life is low again, and at 54 the video is cut to another scene with full life.
+
+```python
+import subprocess
+
+FULL, EDGE, BAR = 312, "x=64:y=648:w=320:h=36:color=white:t=4", "x=68:y=652:h=28:color=0x3caf32:t=fill"
+LIFE = [(0, 20, 1.0), (20, 22, 0.6), (22, 26, 0.18), (26, 40, 0.7), (50, 54, 0.18), (54, 60, 1.0)]  # from, to, how full
+SCENES = [(0, 40, "0x203040"), (40, 50, "0x806040"), (50, 54, "0x98a0a8"), (54, 60, "0x301020")]
+
+boxes = [f"drawbox=x=0:y=0:w=iw:h=ih:color={colour}:t=fill:enable='gte(t,{a})*lt(t,{b})'" for a, b, colour in SCENES]
+for a, b, full in LIFE:
+    when = f"enable='gte(t,{a})*lt(t,{b})'"
+    boxes += [f"drawbox={EDGE}:{when}", f"drawbox={BAR}:w={round(FULL * full)}:{when}"]
+# From 40 to 50 the game is somewhere else, without the bar: tufts of grass where it would be.
+boxes += [f"drawbox=x={x}:y=640:w=24:h=60:color=0x3caf32:t=fill:enable='gte(t,40)*lt(t,50)'" for x in (90, 180, 300)]
+subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=black:s=1280x720:r=4:d=60",
+                "-vf", ",".join(boxes), "-pix_fmt", "yuv420p", "bar.mp4"], check=True)
+```
+
+**The plugin:**
+
+```yaml
+inputs: [video]
+outputs: [ranges]
+permissions: [video.read, ffmpeg]
+```
+
+```python
+from clipskitty_sdk import media, run, signals
+
+BAR = media.Region.parse("0.05,0.90,0.25,0.05")  # the bar with its edge
+SIZE = (80, 9)  # small, but the edge is still a line of its own: here one dot
+FILLING, EDGE = (60, 175, 50), (255, 255, 255)
+LOW, SAFE = 0.25, 0.5  # of the whole bar
+
+
+def near(dot, colour):
+    return all(abs(a - b) <= 60 for a, b in zip(dot, colour))
+
+
+def life(frame):
+    """How full the bar is, from 0 to 1, or None when no bar can be seen."""
+    wide, high = frame.width, frame.height
+    edge, inside = (sum(near(frame.pixel(x, y), EDGE) for x in range(wide)) for y in (0, high // 2))
+    if edge < 0.9 * wide or inside > 0.5 * wide:  # it has to be a line: a white sky is white below it too
+        return None
+    full = [2 * sum(near(frame.pixel(x, y), FILLING) for y in range(1, high - 1)) >= high - 2 for x in range(1, wide - 1)]
+    end = max((x + 1 for x, yes in enumerate(full) if yes), default=0)
+    return end / len(full) if sum(full) >= 0.9 * end else None  # one piece from the left, or it is something else
+
+
+def close_calls(looks, cuts):
+    """(first, last, least) of each time life was low and came back. `looks` is a list of (time, life)."""
+    out, low = [], []
+    for t, now in looks:
+        if low and (t - low[-1][0] > 3 or any(low[-1][0] < cut <= t for cut in cuts)):
+            low = []  # out of sight for too long, or another scene: nobody knows how it went on
+        if now is None:
+            continue
+        if now == 0:
+            low = []  # dead
+        elif now <= LOW or (low and now < SAFE):
+            low.append((t, now))
+        elif low:
+            if len(low) > 1:  # one look alone may be a mistake
+                out.append((low[0][0], t, min(n for _, n in low)))
+            low = []
+    return out
+
+
+def main(job):
+    looks = [(frame.t, life(frame)) for frame in media.frames(job, fps=4, region=BAR, size=SIZE)]
+    seen = sum(now is not None for _, now in looks)
+    for first, last, least in close_calls(looks, media.scene_cuts(job)):
+        job.add_range(*signals.around(job, first, last, lead=8, tail=4), score=80, label="close_call",
+                      reason=f"life is down to {least:.0%} at {first:g} s and back at {last:g} s")
+    job.finish(notes=f"The bar was in view in {seen / max(1, len(looks)):.0%} of the video.")
+
+
+if __name__ == "__main__":
+    run(main)
+```
+
+Run it on the drawn video with `py -m clipskitty_sdk run my-recipe --video bar.mp4` (bash: `python -m clipskitty_sdk run my-recipe --video bar.mp4`).
+
+**For your game:**
+
+1. **Measure the bar** with `frame --region`, its edge included, and set `SIZE` so that the edge is a line of its own. No edge? Ask for something else that never changes beside the bar, such as a symbol or a name.
+2. **Text on the bar** hides where the filling ends. Take a strip above or below the text.
+3. **Take the colour from the picture**, at both ends and in the middle, since many bars are shaded. A bar that turns yellow or red when it is low needs those colours too. A bar that empties the other way is read from the right.
+4. **Check it against pictures:** print ten readings with their times, low ones too, and look at each. When the game writes the value beside or on the bar, compare with that.
+5. **Try it where no bar is:** move `BAR` to three or four other places that don't touch the real bar. It must find nothing there.
+
+- **Needs:** SDK 1.2.0; `video` in `inputs`, and `video.read` and `ffmpeg` in `permissions`.
+- **On the sample:** nothing, "The bar was in view in 0% of the video." On `bar.mp4`: one moment, 14.0 to 30.0 s, "life is down to 18% at 22 s and back at 26 s". The meadow and the cut give none.
+- **Cost:** 1.5 s on the minute of `bar.mp4`, with the scene cuts.
+- **How it fails:** a bar that slides after a change shows a little late how much is left. `scene_cuts` can take a bright flash in a fight for a cut, and then a real close call is left out. The bar says that life was low, not that it was exciting. An empty bar with its edge still there is a death in many games; when the edge goes too, look for the death screen instead.
 
 ## A loudness spike
 

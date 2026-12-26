@@ -28,6 +28,9 @@ Ask all four in one message, and leave out what the person has told you already.
 3. **My recording on this PC:** which file? Best two, the second from another map or a game that went badly.
 4. **Moments in it that I would post:** three to six, each with its time and a few words.
 
+**Two recordings: build with one**, the one with more of their moments. Don't open the other before step
+5.8, even when some of their moments are in it: it is the only way to learn how the plugin does on a new video.
+
 When something is missing:
 
 - **No times.** Do steps 2 and 3, look at the pages of step 4, pick up to ten places that look like
@@ -99,7 +102,7 @@ py -3.11 -m clipskitty_sdk sheet "C:/Videos/match.mp4" --every 15 --out work/all
 
 Half an hour took 20 seconds on our PC and gives five pages. For a stream of hours take `--every 60`.
 
-**Look closely at each of the person's moments**, from 10 seconds before to 5 seconds after, first
+**Look closely at each of the person's moments** in that recording, from 10 seconds before to 5 seconds after, first
 the whole picture, then the part where something changes:
 
 ```powershell
@@ -161,18 +164,34 @@ time, and give your own FFmpeg commands `-nostdin -y`, or they can wait forever 
 2. **Run it on the whole recording**: `py -3.11 -m clipskitty_sdk run SHORT-NAME --video "C:/Videos/match.mp4"`.
    The sample video proves only that it starts.
 3. **Compare with the person's moments**: found, missed, and how many others.
-4. **Look at pictures of every other moment it found**, the first seconds and the last ones too. Is the reason
-   true? Would this person post it? Does the clip show what led to it, and does it end before a cut?
-5. **Teach it to say no.** For each wrong one, find what is different on the screen and add that check.
-   The usual ones: the game's own display isn't there (a menu, a cut), a number was covered or misread,
-   it happened to somebody else. Run it again and compare the two lists: only the wrong one may be gone.
-6. Then the next kind of moment, one at a time.
-7. **The recording it was not made with.** Run it once, change nothing, look at every clip. This is the
-   real result. We have seen a plugin that was perfect on its own recording and found only menus and
-   cuts in the next one. If you repair something because of it, that recording is used up too: say so,
-   and ask for a third.
+4. **Look at pictures of every moment it found**, the person's own too: the first seconds, the event, the last ones.
+   - Is the reason true? When it names a number, read that number in the picture at that second.
+   - Would this person post it? One you would call weak in your last message, leave out or score lowest.
+   - Does it show what led to it, end before a cut, and still hold the words or the reaction they described?
+5. **Teach it to say no.** For each wrong one, find what is different on the screen and add that check. Run it
+   again and compare the two lists: only the wrong one may be gone. Then go through these, also when nothing
+   was wrong yet, because this recording may not show them. Give each a test with made-up numbers or a drawn picture:
+   - **The place shows something else.** In a menu, behind a webcam or with another character, the box shows
+     the game's world, and grass is a green life bar. In every look, for every kind of moment, ask for something
+     beside the sign that never changes, by its shape or a line, not by a count of coloured pixels.
+   - **A cut.** Two things belong together only when no cut lies between them: `board.apart(a, b)` is small, or
+     without `counters`, no `media.scene_cuts` between them. The same goes for a value read before or after an event.
+   - **Another map.** What is behind a number or icon changes. Compare only the sign itself, and draw it on
+     a dark, a light and a busy ground.
+   - **A fixed limit**, such as 5,000 coins. Use a share of what the player has at that time.
+   - **Covered or unclear.** What can't be read is unknown, never low or zero.
+   - **It happened to somebody else.**
+6. **Try it where nothing is.** For a colour, a bar or an icon, move the box to three or four other places in the
+   same recording, clear of the real one, and run it. It must find nothing there. Run it on
+   a video of another game too, if there is one.
+7. Then the next kind of moment, one at a time.
+8. **The recording it was not made with.** Run it once, change nothing, look at every clip and
+   compare with the person's moments in it. This is the real result. Say in how much of the video the sign could be read, and open five pictures where it couldn't: if
+   you can read it there yourself, the reader is wrong, not the video. If you repair something because of this
+   recording, it is used up too: say so, and ask for a third. With only one recording, do the five pictures on that.
 
-Finish with `validate` and the tests, as AGENTS.md says, and write what it can't see into `README.md`.
+Finish with `validate` and the tests, as AGENTS.md says, and write what it can't see into `README.md`. Keep its
+parts on using and sharing the plugin.
 
 ## 6. Tell the person
 
@@ -187,7 +206,8 @@ In plain words, no code, with times as minute:second:
   pipeline you're writing**, pick the plugin's folder. Then add a video, turn on **Gaming / Reaction**
   and choose the plugin under **Gaming detector**. (A plugin that isn't for a game: turn on
   **Pipeline** and choose it there.) If it uses `counters`, it needs a Clips Kitty newer than 3.0.0.
-- **How to post it**, if they want to. Anyone can: "Sharing it" in AGENTS.md has the steps, and
+- **How to post it**, also when they didn't ask: anyone can, it is free, and you can go through it with them.
+  "Sharing it" in AGENTS.md has the steps,
   [Marketplace publishing](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/marketplace-publishing.md) the rest.
 
 Installing it into their app, pushing it to GitHub and posting it are the person's steps. Do one of
@@ -211,9 +231,7 @@ Before a new version is posted, raise `version` in `clipskitty.yaml` and add a l
 
 ## Read when you need it
 
-- [references/signs-by-game.md](references/signs-by-game.md): in step 4, before you try a sign.
 - [references/two-real-plugins.md](references/two-real-plugins.md): how the League of Legends and GTA 6
   plugins chose their signs, what fooled them and how good they are. Read it when you choose between signs.
-- [Signals cookbook](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/signals-cookbook.md): in step 5, the recipe of your sign.
 - [Troubleshooting](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/troubleshooting.md): when `run`, `validate` or `counters` says something you don't understand.
 - [Your first game pipeline](https://github.com/ColinGPT9/clips-studio/blob/main/docs/developers/first-game-pipeline.md): the whole way for a person who wants to do it by hand.

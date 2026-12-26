@@ -11,7 +11,8 @@ In order, it:
 
 1. checks the plugin as `validate` does, lint included;
 2. refuses a plugin that still has a template's placeholders
-   (PLACEHOLDERS, MADE_UP_LINE) in clipskitty.yaml or README.md;
+   (PLACEHOLDERS, MADE_UP_LINE) in clipskitty.yaml, README.md or
+   LICENSE;
 3. reads the folder's git repository (place): the folder must have no
    changes that aren't committed, the repository's remote must be on GitHub
    and be the `repository` clipskitty.yaml names (when it names one), the
@@ -67,6 +68,7 @@ OFFICIAL_OWNERS = ("colingpt9",)
 MAX_ALIASES = 10
 MAX_ALIAS_LENGTH = 40
 README_FILE = "README.md"
+LICENSE_FILE = "LICENSE"
 
 # What a plugin made from a template starts with, and the docs' example names.
 # A catalog listing is for a real plugin, so `listing` refuses any of them.
@@ -186,7 +188,7 @@ def _strings(value, path: str = ""):
 def placeholders(folder: str | os.PathLike, manifest: dict) -> list[str]:
     """Each template placeholder still in the plugin, as the line `listing`
     refuses it with: the manifest's values (not its comments), then
-    README.md. Empty when there are none."""
+    README.md and LICENSE. Empty when there are none."""
     folder = Path(folder)
     found = []
     try:
@@ -198,16 +200,17 @@ def placeholders(folder: str | os.PathLike, manifest: dict) -> list[str]:
             if pattern.search(text):
                 where = f"{MANIFEST_FILE} line {marks[path]}" if path in marks else f"{MANIFEST_FILE}, {path}"
                 found.append(f"{PLACEHOLDER.format(word=word)} ({where})")
-    readme = folder / README_FILE
-    try:
-        text = readme.read_text(encoding="utf-8") if readme.is_file() else ""
-    except (OSError, UnicodeDecodeError):
-        text = ""
-    for word, pattern in _FOUND:
-        m = pattern.search(text)
-        if m:
-            line = text.count("\n", 0, m.start()) + 1
-            found.append(f"{PLACEHOLDER.format(word=word)} ({README_FILE} line {line})")
+    for name in (README_FILE, LICENSE_FILE):
+        file = folder / name
+        try:
+            text = file.read_text(encoding="utf-8") if file.is_file() else ""
+        except (OSError, UnicodeDecodeError):
+            text = ""
+        for word, pattern in _FOUND:
+            m = pattern.search(text)
+            if m:
+                line = text.count("\n", 0, m.start()) + 1
+                found.append(f"{PLACEHOLDER.format(word=word)} ({name} line {line})")
     return found
 
 
