@@ -271,6 +271,16 @@ def test_without_a_title_the_animation_with_words_is_asked_about(desk, monkeypat
     assert chat([say(text="Gone.")], edits.call, "remove the title", **about("remove_title"))[0]["reply"] == chat_titles.NO_TITLE
 
 
+def test_the_model_is_told_once_which_tool_takes_an_animation_off(desk):  # noqa: F811
+    edits, _ = desk(document(**GO, c7=picture("top", 4, 3, kittyAnimation="a.mov")))
+    ran = []
+    _, asked = chat([say(text="Which title?"), say(("remove_animations", {"clip_id": 12}))],
+                    lambda n, a: ran.append(n) or ("Removed.", None), "delete the lower third", editing=edits, **about("remove_animation"))
+    assert ran == ["remove_animations"] and asked[1][-1]["content"] == agent.WANTS_IT_OFF
+    _, asked = chat([say(text="Which title?")] * 4, edits.call, "delete the lower third", **about("remove_animation"))
+    assert sum(m.get("content") == agent.WANTS_IT_OFF for m in asked[-1]) == 1
+
+
 def test_muting_a_title_mutes_the_video(desk):  # noqa: F811
     edits, screen = desk(document(**GO))
     out, _ = chat([say((CHANGE, {"color": "red"}), ("clip_update", {"clipId": "c9", "patch": {"muted": True}}))], edits.call,
@@ -334,6 +344,10 @@ def test_a_wish_that_sounds_like_no_order(desk):  # noqa: F811
     edits, screen = desk(document(**GO))
     chat([say((CHANGE, {"words": "WOW"}))], edits.call, "it should say WOW", wants="other", **about("change_title"))
     assert titles(screen)[0][0] == "WOW"
+    edits.close()
+    edits, screen = desk(document(**GO))
+    chat([say(text="Okay.")], edits.call, "it should say GG", wants="other", **about("change_title"), wish=lambda *a: {"words": "GG"})
+    assert titles(screen)[0][0] == "GG"
     out, _ = chat([say((CHANGE, {"color": "red"})), say(text="LETS GO.")], edits.call, "what does the title say?", wants="other",
                   **about("question"))
     assert titles(screen)[0][1] == "white" and out["steps"] == []

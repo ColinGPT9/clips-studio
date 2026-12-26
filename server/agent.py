@@ -2167,8 +2167,11 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
             messages[-1] = {**last_user, "content": f"{last_user.get('content')}\n\n(The last change is taken back "
                                                     "already. Do only the rest.)"}
         # "save it" is no edit, and the model asked back what to save.
-        if wants == "other" and not re.search("[?\uff1f\u061f]", str(last_user.get("content") or "")) and wanted() == {"save"}:
-            return ended(by_hand({"save"}))
+        if wants == "other" and not re.search("[?\uff1f\u061f]", str(last_user.get("content") or "")):
+            if wanted() == {"save"}:
+                return ended(by_hand({"save"}))
+            if not question and wanted() and wanted() <= {"new_title", "change_title", "remove_title"}:
+                wants = "edit"          # "it should say WOW"
     for turn_no in range(1, MAX_TURNS + 1):
         t0 = _time.monotonic()
         try:
@@ -2242,6 +2245,13 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                     return ended(*filter(None, idle.split("\n")))
                 if wanted() == {"question"}:
                     wants = "other"
+                elif wanted() == {"remove_animation"} and editing.animations() and not steered:
+                    # With a title there it asked for the title's words.
+                    steered.add(turn_no)
+                    entry["action"] = "nothing_done"
+                    log_turn(log_dir, entry)
+                    messages.append({"role": "user", "content": WANTS_IT_OFF})
+                    continue
             if edits and not which_nudged and not changed_something(steps) and _ASKS_WHICH.search(text):
                 which_nudged = True
                 first_words = text
