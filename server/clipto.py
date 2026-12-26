@@ -618,6 +618,7 @@ class Runner:
         now = self.clock()
         if _not_yet(self._lists_again, now, SURE_AFTER_S):
             return
+        self._lists_again, tried = 0.0, set()
         for item in d.conn.execute(
                 "SELECT i.* FROM watch_items i JOIN watches w ON w.id = i.watch_id WHERE i.clipto_state = 'skipped' AND i.state = 'skipped' "
                 "AND i.clipto_next_at > 0 AND w.clipto = 'on' AND w.clipto_without != 'normal' AND w.enabled "
@@ -626,10 +627,12 @@ class Runner:
                     or not automation.is_enabled(d) or d.video_status(item["video_id"]) == "done"):
                 continue
             if old := self._older_lists(d, item):
-                self.home.look.refresh(d, only=old)
+                if new := [which for which in old if which not in tried]:   # one out of reach is asked for once
+                    tried.update(new)
+                    self.home.look.refresh(d, only=new)
                 if self._older_lists(d, item):
                     self._lists_again = now + SURE_AFTER_S
-                    return
+                    continue
             d.move_clipto(item["id"], "skipped", "looking", "skipped", state="waiting", reason="", clipto_note="", clipto_next_at=0)
 
     def _find(self, d: StateDB, item, watch, places) -> lookup.Answer | None:
@@ -836,7 +839,10 @@ class Runner:
         return ""
 
     def _refuse(self, d: StateDB, cid: int, reason: str, *, join_state: str = "refused") -> str:
-        d.set_campaign(cid, join_state=join_state, facts={**_facts(d.get_campaign(cid)), "reason": reason})
+        facts = {**_facts(d.get_campaign(cid)), "reason": reason}
+        if join_state in ("", "refused"):       # so a press didn't take, and who gets in later joined later
+            facts.pop("pressed", None)
+        d.set_campaign(cid, join_state=join_state, facts=facts)
         return reason
 
     def _call(self, d: StateDB, job: str, uuid: str, name: str) -> dict:
@@ -956,7 +962,7 @@ class Runner:
             d.set_campaign(cid, facts=facts, checked_at=now)
         elif not over:
             d.set_campaign(cid, facts={**facts, "over": read_at}, checked_at=now)
-        elif read_at > over:
+        elif read_at - over >= READ_EVERY_S - SURE_AFTER_S:    # a person who looks for a campaign has the list read in between
             self._ended(d, row, now)
 
     def _ended(self, d: StateDB, row, now: float) -> None:

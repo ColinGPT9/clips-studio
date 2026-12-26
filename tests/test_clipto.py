@@ -18,6 +18,7 @@ pytest.importorskip("httpx")
 from clipto_desk import Desk, Ended, Killer, moonpetal
 from fakes.campaign_sites_standin import CampaignSites, campaign
 
+from campaigns import lookup
 from core import queue
 from server import automation, clipto, woopsocial_service
 from server.clipto_bridge import Bridge, BrowserError
@@ -521,6 +522,47 @@ def test_a_join_nobody_saw_the_end_of_has_its_own_time(desk, how):
     desk.round(HOUR)
     assert desk.item()["clipto_state"] == "campaign"
     assert clipto._facts(desk.campaign())["joined_at"] == (pressed if how == "cut off" else desk.now)
+
+
+@pytest.mark.parametrize("said", ["apply", "region", "ended"])
+def test_a_join_the_site_said_no_to_is_not_when_it_was_joined(desk, said):
+    one = desk.sites.add(moonpetal())
+    desk.browser.fail = {"join": said}
+    desk.post()
+    desk.round(16 * 60)
+    assert "pressed" not in clipto._facts(desk.campaign())
+    desk.browser.fail = {}
+    desk.now += 25 * HOUR
+    desk.sites.joined.add(one["uuid"])      # the person got in by hand
+    desk.post("v2")
+    desk.round(16 * 60)
+    desk.round(60)
+    assert desk.campaign()["join_state"] == "joined" and clipto._facts(desk.campaign())["joined_at"] >= desk.now - 20 * 60
+
+
+def test_a_video_with_a_time_still_to_come_holds_up_no_other(desk):
+    """Its site gave a wrong time, or the clock was set back."""
+    desk.post("odd")
+    desk.round(16 * 60)
+    _just_missed(desk)
+    desk.run(lambda d: d._write("UPDATE watch_items SET published_at = ?, clipto_next_at = 1 WHERE video_id = 'odd'", (desk.now + 5 * HOUR,)))
+    desk.until(1.5 * HOUR, every=600)
+    assert desk.item("odd")["clipto_state"] == "skipped" and desk.item()["clipto_state"] == "campaign"
+
+
+def test_lists_out_of_reach_are_asked_for_once_for_all_videos(desk, monkeypatch):
+    read, asked = _just_missed(desk), []
+    desk.post("v2")
+    desk.round(16 * 60)
+    assert [desk.item(v)["clipto_next_at"] > 0 for v in ("v1", "v2")] == [True, True]
+
+    def get(address, **_kw):
+        asked.append(address)
+        raise lookup.Unreachable("offline", address)
+
+    monkeypatch.setattr(desk.runner.home.look.web, "get", get)
+    desk.until(read + HOUR + 300 - desk.now, every=60)
+    assert asked and len(asked) == len(set(asked)), asked
 
 
 def test_a_page_read_wrong_once_does_not_end_it(desk):

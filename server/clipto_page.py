@@ -406,7 +406,11 @@ class Page:
         """The open campaigns that fit what was typed. Reads the short lists
         when they are over an hour old: the person opened the window for it.
         Something was typed: over two minutes, as a campaign may be new."""
-        trouble = self._fresh(d, lookup.SHORT) if text.strip() else self._look.refresh(d, only=lookup.SHORT)
+        if text.strip():
+            trouble = self._fresh(d, lookup.SHORT)
+        else:
+            with self._reading:     # the first letters wait for this reading instead of starting their own
+                trouble = self._look.refresh(d, only=lookup.SHORT)
         known = [n for r in d.conn.execute("SELECT display_name, aliases FROM creators")
                  for n in (r["display_name"], *json_field(r["aliases"], []))]
         found = self._look.search(d, text.strip(), known=known)
