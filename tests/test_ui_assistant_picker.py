@@ -215,9 +215,12 @@ def test_choosing_a_model_says_checking_until_the_engine_answers():
     # whether that model could run at all.
     box = (UI / "components" / "Assistant.tsx").read_text(encoding="utf-8")
     choose = box[box.index("const chooseModel"):box.index("const picker")]
-    assert choose.index("setReady(null)") < choose.index("await api.chooseAgentModel(spec)")
+    assert choose.index("setReady(null)") < choose.index("api.chooseAgentModel(spec)")
     # A slower answer for an earlier pick never overrides the latest one.
-    assert choose.count("seq === pickSeq.current") + choose.count("seq !== pickSeq.current") == 2
+    assert "const still = (): boolean => seq === pickSeq.current" in choose
+    assert "if (still()) showStatus(status)" in choose and "if (!still()) return" in choose
+    # Picked while the engine is away: asked again until it answers, and no raw "Failed to fetch".
+    assert "stopStatus.current = untilAnswered(" in choose
     assert re.search(r"placeholder=\{\s*ready === null\s*\? t\('Checking…'\)", box)
 
 
