@@ -549,7 +549,7 @@ def words_given(said: str, look) -> bool:
 WISH_KINDS_SYSTEM = (
     "A person told the assistant of a video editor {what}. {there} Which of these do they say something about? List each one "
     'they do, and no other. words: the text it should show ("change it to GG", "that says GG"). color: its colour. size: '
-    "bigger or smaller. place: where on the picture it should be (top, middle, bottom, higher, lower). start: from which second "
+    "bigger or smaller. place: top, middle, bottom, higher or lower ('on the screen' is no place). start: from which second "
     'on it should show ("at 5 seconds"). seconds: how long it should show ("for 6 seconds", "2 seconds longer"). else: anything '
     'else, like bold, a font, an outline, an effect, or nothing clear ("make it look better", "add a title"). '
     'Answer as JSON: {{"about": ["..."]}}')
@@ -576,7 +576,10 @@ def title_wished(said: str, title: str, length: float, look) -> dict | None:
     try:
         about = ask(WISH_KINDS_SYSTEM.format(what=what, there=there), {"type": "object", "required": ["about"], "properties": {
             "about": {"type": "array", "minItems": 1, "maxItems": 6, "items": {"type": "string", "enum": [*WISHES, "else"]}}}})["about"]
-        keys = [k for k in WISHES if k in about or (k == "words" and not title)]
+        # A new title has words, and a time in the message is where it starts
+        # when nothing else is.
+        timed = not title and not {"start", "seconds"} & set(about) and _seconds_said(said.rpartition("\n")[2])
+        keys = [k for k in WISHES if k in about or (not title and (k == "words" or (k == "start" and timed)))]
         if not keys:
             return {}
         said_so = " ".join(WISHES[k][0].format(new="new ") if k == "words" and title else WISHES[k][0].format(new="") for k in keys)
