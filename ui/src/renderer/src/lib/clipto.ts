@@ -37,6 +37,10 @@ export interface CliptoStatus {
   /** Why the last sign-in didn't take, '' when there is nothing to say. */
   said: string
   window_open: boolean
+  /** The person closed that window, and the engine looks whether they are signed in. */
+  checking: boolean
+  /** What to link on a site before the links that wait can go in, a sentence each. */
+  accounts: string[]
 }
 
 export interface CliptoEvent {
@@ -60,6 +64,8 @@ export interface CliptoView {
   /** After it was turned off: what is still going out and in. */
   left: { posts: number; links: number }
   in: number
+  /** Like the status', for this channel's links alone. */
+  accounts: string[]
   /** Why this channel's switch can't go on, '' when it can. */
   cannot: string
   /** What it is doing, when it tries again (0: no time), and the campaign it is about. */
@@ -114,7 +120,7 @@ export const clipto = {
   forget: (watchId: number, campaign: string) =>
     call<CliptoView>(`/watches/${watchId}/clipto/forget`, 'POST', { campaign }),
   campaigns: (typed: string) =>
-    call<{ campaigns: CliptoCampaign[]; problem: string }>(`/clipto/campaigns?q=${encodeURIComponent(typed)}`),
+    call<{ campaigns: CliptoCampaign[]; problem: string; more: string }>(`/clipto/campaigns?q=${encodeURIComponent(typed)}`),
   pick: (campaign: string, watchId?: number) =>
     call<CliptoPicked>('/clipto/campaigns/add', 'POST', { campaign, watch_id: watchId ?? null })
 }
@@ -155,4 +161,20 @@ export function tellSignedOut(status: Pick<CliptoStatus, 'sites'>, say: (title: 
       say('Clips Kitty', texts[id])
     }
   }
+}
+
+const ACCOUNTS_TOLD = 'clipto-accounts-told'
+const TELL_AGAIN_MS = 7 * 86_400_000
+
+/** One Windows notification for each account that has to be linked on a site.
+ *  The engine says it again at every try, so what was told is kept for a week. */
+export function tellAccounts(accounts: string[], say: (title: string, body: string) => void, text: (account: string) => string, now = Date.now()): void {
+  const told = JSON.parse(localStorage.getItem(ACCOUNTS_TOLD) ?? '{}') as Record<string, number>
+  const fresh = accounts.filter((a) => !(now - told[a] < TELL_AGAIN_MS))
+  if (fresh.length === 0) return
+  for (const a of fresh) {
+    told[a] = now
+    say('Clips Kitty', text(a))
+  }
+  localStorage.setItem(ACCOUNTS_TOLD, JSON.stringify(told))
 }

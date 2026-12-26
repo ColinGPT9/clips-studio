@@ -302,6 +302,20 @@ def test_one_window_two_stops(world):
     assert not any(token in text for token in [*world.cr.access, *world.cr.refresh])
 
 
+def test_from_the_close_on_the_row_says_that_it_looks(world):
+    go, call = threading.Event(), world.desktop.call
+    world.desktop.call = lambda name, *a, **k: (name != "check_sign_in" or go.wait(10)) and call(name, *a, **k)
+    said = world.ask("POST", "/clipto/sign-in")
+    assert said["window_open"] and not said["checking"]
+    time.sleep(0.1)
+    assert not world.ask("GET", "/clipto/status")["checking"]       # the window is still open
+    world.desktop.pc["signin_open"] = False
+    assert _until(lambda: world.ask("GET", "/clipto/status")["checking"])
+    go.set()
+    assert _until(lambda: not world.ask("GET", "/clipto/status")["window_open"])
+    assert not world.ask("GET", "/clipto/status")["checking"]
+
+
 def test_the_missing_half_is_asked_alone(world):
     _connected(world)
     assert not world.ask("GET", "/clipto/status")["signed_in"]     # closed without signing in
@@ -629,6 +643,10 @@ def test_the_list_of_what_happened(world):
     assert sum(what == "in" for what, _ in got) == 3
     assert not any(detail == "The campaign ended." for _, detail in got)     # the campaign's own line says it
     assert all(abs(e["at"] - time.time()) < 120 for e in said["happened"])
+    assert {e["title"] for e in said["happened"] if e.get("platform")} == {"First"}     # which video a link is of
+    # What only the person can do, for the title and one Windows notification.
+    assert said["accounts"] == world.ask("GET", "/clipto/status")["accounts"] == ["Link your TikTok account on Content Rewards"]
+    assert world.ask("GET", f"/watches/{world.watch('Somebody Else')}/clipto")["accounts"] == []
 
 
 # ---- the page's own code -----------------------------------------------------------------------------------
@@ -644,6 +662,13 @@ def test_every_text_goes_through_t():
         for name, value in re.findall(r'\b(title|aria-label|placeholder)="([^"]+)"', source):
             assert value.startswith("https://"), (path.name, name, value)
         assert "—" not in source and "credit" not in source.lower()
+
+
+def test_a_campaigns_new_channel_is_added_switched_off():
+    """After Cancel in the box that opens next, nothing of it may be posted."""
+    source = (UI / "pages" / "Watch.tsx").read_text(encoding="utf-8")
+    body = source[source.index("const addCampaignChannel"):]
+    assert "choices.options, undefined, false)" in body[:body.index("return added.id")]
 
 
 def test_two_channels_never_share_one_choice():

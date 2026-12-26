@@ -36,7 +36,8 @@ NO_PLACES = "Choose where this channel's clips go first, under Publishing."
 NO_CLIPS = "Clipto Mining doesn't work with Twitch clips."
 NO_FOLDER = "Clipto Mining works with channels, not with folders."
 SIGN_IN_FIRST = "Sign in to Content Rewards or Vyro first."
-SIGN_IN_VYRO = "Sign in to Vyro first."
+SIGN_IN_VYRO = "Sign in to Vyro first, under Clipto Mining on a channel."
+VYRO_TOO = "Vyro's show once you're signed in there."
 WAITS = "Links for Content Rewards wait until then."
 UNSURE = "Clips Kitty can't tell whether you're signed in. If Vyro still asks you something, answer it, then close the window."
 CANT_REACH = "Can't reach Content Rewards. Try again in a moment."
@@ -75,6 +76,7 @@ class Page:
         self._window: threading.Thread | None = None
         self._reading = threading.Lock()        # one letter's look at the lists serves the next letters
         self._trouble: dict[tuple, tuple[float, str]] = {}
+        self._closed = False    # the sign-in window was closed, and the site is looked at
         self._unsure = False    # Vyro's page said neither yes nor no after the window
 
     def tell(self) -> None:
@@ -131,7 +133,17 @@ class Page:
                 "problem": self._browser_problem(browser, seen), "signin": signin,
                 "sites": rows, "signed_in": bool(there),
                 "signed_out": "ended" in signin.values(), "said": self._said if signin["api"] != "ok" else "",
-                "window_open": seen["signin_open"] or self._waiting()}
+                "window_open": seen["signin_open"] or self._waiting(), "checking": self._closed and self._waiting(),
+                "accounts": self._accounts(d)}
+
+    def _accounts(self, d: StateDB, watch_id: int = 0) -> list[str]:
+        """What the person has to link on a site before links that wait can go
+        in, a sentence each: of one channel, or of all of them."""
+        return [r[0] for r in d.conn.execute(
+            "SELECT DISTINCT s.status_reason FROM campaign_submissions s JOIN campaigns c ON c.id = s.campaign_id AND c.site != '' "
+            "WHERE s.status = 'ready' AND s.status_reason LIKE 'Link your %' AND (? = 0 OR EXISTS (SELECT 1 FROM watch_items i "
+            "WHERE i.watch_id = ? AND i.video_id = s.video_id AND i.clipto_campaign_id = s.campaign_id)) ORDER BY 1",
+            (watch_id, watch_id))]
 
     def choose(self, d: StateDB, browser: str) -> None:
         """Another browser has a sign-in of its own; the connection stays."""
@@ -214,6 +226,7 @@ class Page:
             raise Refused({"no_app": NEEDS_APP, "no_browser": NO_BROWSER, "blocked": BLOCKED_ALL,
                            "signin_open": "Close the sign-in window to go on."}.get(e.reason, NOT_STARTED)) from None
         with self._lock:
+            self._closed = False
             self._window = threading.Thread(target=self._until_closed, args=(site, browser), daemon=True, name="clipto-sign-in")
             self._window.start()
         self.tell()
@@ -226,7 +239,9 @@ class Page:
         while self._bridge.status()["signin_open"]:
             if time.monotonic() > end:
                 return
-            self._sleep(WINDOW_EVERY_S)
+            self._sleep(WINDOW_EVERY_S / 4)
+        self._closed = True
+        self.tell()
         self._check_site(site, browser)
 
     def _check_sites(self) -> None:
@@ -310,6 +325,7 @@ class Page:
                     "SELECT COUNT(*) FROM campaign_submissions s JOIN watch_items i ON i.video_id = s.video_id "
                     "AND i.clipto_campaign_id = s.campaign_id WHERE i.watch_id = ? AND s.status IN (?, ?, ?)",
                     (watch["id"], *_IN)).fetchone()[0],
+                "accounts": self._accounts(d, watch["id"]),
                 "cannot": self.cannot(d, watch), "doing": self.doing(d, watch), "happened": self.happened(d, watch["id"])}
 
     def doing(self, d: StateDB, watch) -> dict:
@@ -340,7 +356,7 @@ class Page:
                 continue        # the campaign's own line says it
             add(_at(i["updated_at"]), "normal" if i["clipto_state"] == "normal" else "skipped", i["name"] or "", sites.campaign_address(i["site_id"]) if i["site_id"] else "",
                 i["clipto_note"] or i["reason"], title=i["title"], url=i["url"])
-        for s in d.conn.execute("SELECT s.*, c.name, c.site_id, c.facts FROM campaign_submissions s "
+        for s in d.conn.execute("SELECT s.*, c.name, c.site_id, c.facts, i.title FROM campaign_submissions s "
                                 "JOIN campaigns c ON c.id = s.campaign_id AND c.site != '' JOIN watch_items i "
                                 "ON i.video_id = s.video_id AND i.clipto_campaign_id = s.campaign_id "
                                 "WHERE i.watch_id = ? AND (s.status IN (?, ?, ?, 'failed') "
@@ -348,7 +364,7 @@ class Page:
                                 "OR (s.status = 'sending' AND (s.sending_started_at < ? OR s.sending_started_at < ?)))",
                                 (watch_id, *_IN, self._started, self._clock() - clipto_links.CUT_OFF_S)):
             address = sites.campaign_address(s["site_id"])
-            post = {"platform": s["platform"], "url": s["post_url"]}
+            post = {"platform": s["platform"], "url": s["post_url"], "title": s["title"]}
             if s["status"] == "sending":        # the app closed, or nobody saw how it ended
                 add(float(s["sending_started_at"] or 0), "checks", s["name"], address, **post)
                 continue
@@ -418,7 +434,8 @@ class Page:
             no_vyro = one["site"] == sites.VYRO and signin.get("vyro") != "ok"
             one["reason"] = SIGN_IN_VYRO if no_vyro else rules.REASONS.get(one["reason"], "")
         site = sites.CONTENT_REWARDS if sites.CONTENT_REWARDS in sites.used(signin) else sites.VYRO
-        return {"campaigns": found, "problem": sites.about(site, CANT_REACH) if trouble != "complete" and not found else ""}
+        return {"campaigns": found, "problem": sites.about(site, CANT_REACH) if trouble != "complete" and not found else "",
+                "more": "" if found or sites.VYRO in sites.used(signin) else VYRO_TOO}
 
     def _fresh(self, d: StateDB, only: tuple) -> str:
         """Bring these lists up to now. After trouble with a site only what is
