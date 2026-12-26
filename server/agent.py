@@ -1999,15 +1999,20 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
                 return "tell", WANTS_IT_OFF
             return ("end", by_hand(got)) if got and got <= set(BY_HAND) else None
         if name == "cut_out" and not editing.has_cut() and (span := editing.span(args)):
-            # Times nobody wrote: "cut the pause around 7 seconds" took out 6.5 to 7.5.
+            # Times nobody wrote: "cut the pause around 7 seconds" took out 6.5
+            # to 7.5, or 7 to 8. Up to an end of the video is no such guess
+            # ("the first second"), nor is a length they wrote.
             numbers = _any(_seconds_said(f"{last_user.get('content') or ''} {question}"))
-            if not any(_among(x, numbers, span[2]) for x in _inner(span[:2], span[2])):
-                if (got := wanted()) and got <= set(BY_HAND):
-                    return "end", by_hand(got)
-                if numbers and not any(abs(span[1] - span[0] - n) <= 0.05 for n in numbers):
-                    from kitty_editor.chat_tools import WHICH_END
+            inside = _inner(span[:2], span[2])
+            theirs = [x for x in inside if _among(x, numbers, span[2])]
+            guess = (len(inside) == 2 and len(theirs) < 2 and bool(numbers)
+                     and not any(abs(span[1] - span[0] - n) <= 0.05 for n in numbers))
+            if (guess or not theirs) and (got := wanted()) and got <= set(BY_HAND):
+                return "end", by_hand(got)
+            if guess:
+                from kitty_editor.chat_tools import WHICH_END
 
-                    return "end", WHICH_END
+                return "end", WHICH_END
         if name in ("set_clip_text", "cut_out") and not there:
             return None
         got = wanted()
