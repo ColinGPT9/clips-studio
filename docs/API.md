@@ -1793,7 +1793,8 @@ it holds.
   `{text, at}`, with `campaign` and `address` when it waits because of one campaign's page. A line of
   `happened` is `joined`, `sends` (the link is going in), `in`, `waits` (not in yet, and why), `checks` (it was
   cut off, and the site is asked), `unsure` (nobody can say, and where to look), `approved`, `refused`, `failed`,
-  `skipped`, `normal` or `ended`.
+  `skipped`, `normal` or `ended`. `again` on one that waits for an account the person has to link: when the link is
+  tried next, in Unix seconds.
 - `PUT /watches/{id}/clipto` `{on?, without?, agreed?}`: `without` is `nothing` or `normal`, for a
   video without a campaign. Turning it on needs `agreed: true`, the person's one OK. It
   also switches that channel and automation on, so other channels whose `enabled` is true start too.

@@ -379,6 +379,8 @@ class Page:
                 continue
             if s["status"] in ("failed", "ready"):
                 # "ready": it is tried again, and the person may be able to help in time.
+                if s["status"] == "ready" and s["status_reason"].startswith("Link your "):
+                    post["again"] = float(s["next_attempt_at"] or 0)
                 add(_at(s["updated_at"]), "failed" if s["status"] == "failed" else "waits", s["name"], address,
                     s["status_reason"], **post)
                 continue

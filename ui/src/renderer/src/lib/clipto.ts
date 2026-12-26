@@ -53,6 +53,8 @@ export interface CliptoEvent {
   platform?: string
   url?: string
   title?: string
+  /** When a link that waits for an account is tried again, in seconds. */
+  again?: number
 }
 
 /** One channel's switch and what became of its videos. */

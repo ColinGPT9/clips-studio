@@ -653,7 +653,27 @@ def test_each_answer_leads_where_it_should(rig, answer, status, words):
 def test_an_account_that_is_missing_is_asked_for_two_days(rig):
     url = rig.post(rig.on_vyro(answer="wrong_account"))
     rig.until(50 * 3600 + 7 * 3600, every=600)
-    assert rig.row(url)["status"] == "failed" and len(rig.v.pressed) in (9, 10, 11)
+    assert rig.row(url)["status"] == "failed" and len(rig.v.pressed) in (18, 19, 20)
+
+
+def test_the_person_who_linked_the_account_is_not_kept_waiting(rig, tmp_path):
+    from server.clipto_page import Page
+
+    one = rig.on_vyro(answer="wrong_account")
+    url = rig.post(one)
+    rig.look()
+    page = Page(None, tmp_path, bridge=None, look=None, broadcaster=None, port=8765, clock=lambda: rig.now)
+    [waits] = [e for e in page.happened(rig.db, 1) if e["what"] == "waits"]
+    assert waits["again"] == rig.row(url)["next_attempt_at"] and 0 < waits["again"] - rig.now <= 1800
+    # Never more than three hours, whenever it is linked.
+    longest = 0.0
+    for _ in range(4 * 40):
+        rig.until(900, every=300)
+        longest = max(longest, rig.row(url)["next_attempt_at"] - rig.now)
+    assert rig.row(url)["status"] == "ready" and longest <= 3 * 3600
+    next(iter(rig.vyro.campaigns.values()))["answer"] = ""
+    rig.until(3 * 3600 + 1800, every=300)       # the list is asked twice before it goes in again
+    assert rig.row(url)["status"] == "awaiting_confirmation" and not any(e["what"] == "waits" for e in page.happened(rig.db, 1))
 
 
 def test_a_link_vyro_cannot_open_yet(rig):
