@@ -170,6 +170,24 @@ def add_clip_watch(env, **changes):
     return response.json()
 
 
+def test_a_channel_added_switched_off_is_left_alone_until_it_is_switched_on(env):
+    """"Add a campaign" adds its creator's channel this way: after Cancel in the
+    next box nothing of it may be clipped or posted."""
+    clip = NewSourceVideo("youtube", UC, "yt_new", "https://youtu.be/new", "New", START - 100)
+    env.feed.listings[UC] = [clip]
+    added = env.client.post("/automation/watches", json={"platform": "youtube", "channel": UC, "enabled": False}).json()
+    assert added["created"] and not added["enabled"]
+    env.later()
+    env.later()
+    assert env.items() == [] and env.jobs() == []
+    # One that is watched already stays as it is.
+    env.client.patch(f"/automation/watches/{added['id']}", json={"enabled": True})
+    again = env.client.post("/automation/watches", json={"platform": "youtube", "channel": UC, "enabled": False}).json()
+    assert not again["created"] and again["enabled"]
+    env.later()
+    assert [i["status"] for i in env.items()] == ["earlier"] and env.jobs() == []
+
+
 def test_a_viewer_clip_without_clips_left_keeps_no_place(env):
     """On "ask first", clips a person deleted instead of answering."""
     env.feed.listings["streamer"] = [viewer_clip(15000, f"Moment{i}") for i in range(4)]

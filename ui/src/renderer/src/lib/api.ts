@@ -1487,7 +1487,9 @@ export const api = {
     channel: string,
     publish?: Partial<WatchPublish>,
     options?: Partial<JobOptions>,
-    clips?: { min_views: number; lookback_days: number; backfill: boolean; max_pending: number }
+    clips?: { min_views: number; lookback_days: number; backfill: boolean; max_pending: number },
+    /** false: on the list, but switched off. */
+    enabled = true
   ) =>
     request<Watch & { created: boolean }>('/automation/watches', {
       method: 'POST',
@@ -1495,6 +1497,7 @@ export const api = {
         platform,
         channel,
         ...clips,
+        enabled,
         ...(publish ? { publish } : {}),
         ...(options ? { options } : {})
       })
