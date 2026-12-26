@@ -35,7 +35,7 @@ ROOM_S = 7 * DAY_S              # and how long it waits
 APART_S = 600.0                 # how long after the press, and between two lists, "not there" counts
 UNSEEN_S = DAY_S                # a list that can't be read is asked for this long
 CANT_OPEN = (600, 1800, 3600)   # a link Vyro can't open yet
-ACCOUNT = (1800, *(APPROVAL_S,) * 8)        # an account to link: two days, from when it was first missing
+ACCOUNT = (1800, 3600, 7200, *(3 * 3600.0,) * 15)      # an account to link: two days, from when it was first missing
 LATER = (60, 300, 1800, *(3600,) * 24)      # a page that couldn't be used: nothing was pressed
 
 #: `error` of a row, while its list is asked.

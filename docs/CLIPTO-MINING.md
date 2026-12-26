@@ -73,7 +73,7 @@ was no campaign is looked at once more within the hour, in case one opened just
 then. **Not in yet** means the link is tried again
 by itself. When a link waits for you, the title says **On · needs you**, and Windows tells you once. When it says what is missing, like a TikTok account you haven't linked
 on Content Rewards, fix that within half an hour of the post, or the link is lost.
-On Vyro you have two days. **Checking whether the link went in** shows after the
+On Vyro you have two days. The line says when the link is tried next. **Checking whether the link went in** shows after the
 app was closed while a link was going in: Clips Kitty looks on the site first and
 never puts it in twice. **Check Vyro: it may have gone in** means the site gave no
 clear answer. Look at your links there. Clips Kitty doesn't press again, and the

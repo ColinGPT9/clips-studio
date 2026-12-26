@@ -55,9 +55,12 @@ const count = (n: number, one: string, more: string): string => `${n} ${t(n === 
 
 /** Links wait for the person: an account to link on a site, or a sign-in that ran out. */
 export function cliptoNeedsYou(watch: Watch, state: CliptoState, automation: AutomationStatus): boolean {
-  if (!watch.clipto || !automation.enabled || !watch.enabled) return false
+  const account = (state.view?.accounts.length ?? 0) > 0
+  // Switched off, what is left still goes in.
+  if (!watch.clipto) return watch.clipto_stopping === true && account
+  if (!automation.enabled || !watch.enabled) return false
   const ended = state.status?.window_open === false && state.status.sites.some((site) => site.state === 'ended')
-  return ended || (state.view?.accounts.length ?? 0) > 0
+  return ended || account
 }
 
 /** The fold's title: "Off", "On · 3 links in", "On · needs you", "Sign in again", "Off · 2 posts left". */
@@ -69,6 +72,7 @@ export function cliptoTitle(watch: Watch, state: CliptoState, automation: Automa
     return state.view && state.view.in > 0 ? `${t('On')} · ${count(state.view.in, 'link in', 'links in')}` : t('On')
   }
   if (watch.clipto_stopping && state.view) {
+    if (cliptoNeedsYou(watch, state, automation)) return `${t('Off')} · ${t('needs you')}`
     const { posts, links } = state.view.left
     if (posts > 0) return `${t('Off')} · ${count(posts, 'post left', 'posts left')}`
     if (links > 0) return `${t('Off')} · ${count(links, 'link left', 'links left')}`
@@ -136,6 +140,11 @@ function Happened({ events }: { events: CliptoEvent[] }): JSX.Element {
             {e.title && (
               <span className="text-muted truncate max-w-xs" title={e.title}>
                 {e.title}
+              </span>
+            )}
+            {e.again !== undefined && e.again * 1000 > Date.now() && (
+              <span className="text-muted">
+                {t('Trying again at')} {when(e.again)}
               </span>
             )}
           </li>

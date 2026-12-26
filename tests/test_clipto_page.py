@@ -314,6 +314,8 @@ def test_from_the_close_on_the_row_says_that_it_looks(world):
     go.set()
     assert _until(lambda: not world.ask("GET", "/clipto/status")["window_open"])
     assert not world.ask("GET", "/clipto/status")["checking"]
+    world.desktop.pc["signin_open"] = True
+    assert not world.ask("POST", "/clipto/sign-in")["checking"]     # the next window starts anew
 
 
 def test_the_missing_half_is_asked_alone(world):
