@@ -220,6 +220,16 @@ def test_longer_words_are_not_the_shorter_title_too(desk):  # noqa: F811
     assert [chat_titles.words_of(c) for c in chat_titles.by_words(edits.titles(), "remove GG WP")] == ["GG WP"]
 
 
+def test_two_titles_with_the_same_words(desk):  # noqa: F811
+    raw = document(c8=words("top", 0, 3, "GG"), c9=words("top", 0, 3, "GG"))
+    raw["items"]["c9"]["content"]["title"]["color"] = "#ff0000"
+    edits, screen = desk(raw)
+    assert edits.call(*OFF)[0].endswith('Which title should go: "GG" at 0 s, white or "GG" at 0 s, red?')
+    # Their words say nothing then: the model is asked which.
+    look = iter([{"which": "one"}, {"titles": [2]}])
+    assert agent.titles_meant("remove the red GG", "x", edits.titles(), "", lambda p, s: json.dumps(next(look))) == ["c9"]
+
+
 def test_which_title_is_read_in_two_looks(desk):  # noqa: F811
     there = desk(document(**TWO))[0].titles()
 
@@ -267,6 +277,22 @@ def test_a_title_is_never_put_over_the_one_that_should_change(desk):  # noqa: F8
                        say((CHANGE, {"color": "red"}))], edits.call, "make the title red", **about("change_title"))
     assert titles(screen) == [("LETS GO", "red", "middle", 0, 3, 0.09)] and out["reply"] == 'The title "LETS GO" is red now.'
     assert asked[1][-1]["content"] == agent.WANTS_CHANGE and [s["tool"] for s in out["steps"]] == [CHANGE]
+
+
+def test_make_it_say_is_no_second_title(desk):  # noqa: F811
+    looks = {**about("new_title"), "other": lambda said, there: there == ["LETS GO"], "wish": lambda *a: {"words": "GG"}}
+    edits, screen = desk(document(**GO))
+    chat([say(("title_add", {"start": 0, "style": {"content": "GG"}})), say((CHANGE, {"words": "GG"}))], edits.call, "make it say GG", **looks)
+    assert [t[0] for t in titles(screen)] == ["GG"]
+    edits.close()
+    edits, screen = desk(document(**GO))
+    chat([say(text="Okay!")], edits.call, "make it say GG", **looks)
+    assert [t[0] for t in titles(screen)] == ["GG"]
+    edits.close()
+    edits, screen = desk(document(**GO))
+    chat([say(("title_add", {"start": 0, "style": {"content": "GG"}}))], edits.call, "add GG", **{**looks, "other": lambda *a: False})
+    assert sorted(t[0] for t in titles(screen)) == ["GG", "LETS GO"]
+    assert agent.other_words("x", ["A"], lambda p, s: '{"title": "other_words"}') and not agent.other_words("x", ["A"], lambda p, s: "")
 
 
 def test_no_title_without_words_the_person_gave(desk):  # noqa: F811
@@ -397,6 +423,20 @@ def test_a_zoom_is_no_animation(desk):  # noqa: F811
     chat([say(("add_animation", {"effect": "rain"}))], lambda n, a: ran.append(n) or ("Added.", None), "add rain",
          editing=edits, **about("other"))
     assert ran == ["add_animation"]
+
+
+def test_a_pause_is_not_cut_by_guess(desk):  # noqa: F811
+    edits, screen = desk()
+    guess = ("cut_out", {"from": 6.5, "to": 7.5})
+    out, _ = chat([say(guess)], edits.call, "cut the pause around 7 seconds", **about("silence"))
+    assert out["reply"] == agent.BY_HAND["silence"] and screen.rev == 0
+    # A cut, or times they wrote: made as before, and those need no look.
+    out, _ = chat([say(("cut_out", {"from": 0, "to": 5}))], edits.call, "cut the first five seconds", **about("cut"))
+    assert pieces(screen) == [(0.0, 15.0)]
+    edits.close()
+    edits, screen = desk()
+    chat([say(("cut_out", {"from": 6, "to": 8}))], edits.call, "cut the pause from 6 to 8", acts=None)
+    assert pieces(screen) == [(0.0, 6.0), (6.0, 12.0)]
 
 
 def test_save_it_needs_no_model(desk, monkeypatch):  # noqa: F811

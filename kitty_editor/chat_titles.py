@@ -115,9 +115,10 @@ def rows(clips: list[dict]) -> list[str]:
 
 def named(clips: list[dict]) -> str:
     """The titles for a question back: "LETS GO" or "GG", with the time when
-    two say the same."""
-    said = [words_of(c) for c in clips]
-    out = [f'"{w}"' + (f" at {_n(c['start'])} s" if said.count(w) > 1 else "") for w, c in zip(said, clips)]
+    two say the same, and the colour when they stand at the same time too."""
+    said = [(words_of(c), _n(c["start"])) for c in clips]
+    out = [f'"{w}"' + (f" at {at} s" if sum(w == x for x, _ in said) > 1 else "")
+           + (f", {color_of(c)}" if said.count((w, at)) > 1 else "") for (w, at), c in zip(said, clips)]
     return " or ".join(filter(None, (", ".join(out[:-1]), out[-1])))
 
 

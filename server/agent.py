@@ -409,7 +409,7 @@ ACTS_SYSTEM = (
     'new_title: words on the video that are not there yet ("add a title that says GG", "put WOW on the screen", "write NICE at '
     '5 seconds"). '
     'change_title: a title that is there should say, look, stand or last otherwise ("make the title red", "change the title to '
-    'GG", "move it to the top", "show it for 5 seconds"). '
+    'GG", "make it say WOW", "move it to the top", "show it for 5 seconds"). '
     'remove_title: a title that is there should go ("remove the title", "take the text off", "lose the words"). '
     "remove_animation: an animation or overlay that is there should go. "
     'captions: the captions or subtitles should go, move or look otherwise ("remove the captions", "make the subtitles '
@@ -460,6 +460,25 @@ def acts_asked(said: str, there: str, look) -> set[str] | None:
         return None
 
 
+# Asked when a new title was read in the message and the video has one: "make it
+# say GG EVERYONE" put a second title over the first.
+MORE_SYSTEM = (
+    "A video shows a title (words over the picture). A person told the assistant of a video editor something about words on the "
+    "video. {there} Do they want the title that is there to say something else, or do they want one more title? "
+    'other_words: it should say something else from now on ("make it say WOW", "it should say WOW", "can it say WOW?"). '
+    'one_more: they want to add, put, write or make a title ("add a title that says WOW", "put WOW on the screen", "write WOW '
+    'at 5 seconds"). Answer as JSON: {{"title": "..."}}')
+
+
+def other_words(said: str, titles: list[str], look) -> bool:
+    """Whether the words in the message are for the title that is there."""
+    named = ", ".join(f'"{t}"' for t in titles[:8])
+    there = f"The titles there: {named}." if len(titles) > 1 else f"The title there says {named}."
+    text = look([{"role": "system", "content": MORE_SYSTEM.format(there=there)}, {"role": "user", "content": said}],
+                _one_of("title", ("other_words", "one_more")))
+    return bool(re.search(r'"title"\s*:\s*"other_words"', text or ""))
+
+
 # With several titles: first whether the message says which. Asked for the
 # number alone, "make the title red" was the one that is red.
 WHICH_SYSTEM = (
@@ -482,11 +501,12 @@ def titles_meant(message: str, said: str, titles: list[dict], new: str, look) ->
     """The ids of the titles a change or a removal is about: the only one,
     those whose words the message says, else what the model reads in it. []
     when it doesn't say which. `new`: the words a title should get."""
-    from kitty_editor.chat_titles import by_words, rows
+    from kitty_editor.chat_titles import by_words, rows, words_of
 
     if len(titles) < 2:
         return [c["id"] for c in titles]
-    if found := by_words(titles, message, new):
+    found = by_words(titles, message, new)
+    if found and len({words_of(c).casefold() for c in found}) == len(found):        # not two that say the same
         return [c["id"] for c in found]
     said = [{"role": "user", "content": said}]
     text = look([{"role": "system", "content": WHICH_SYSTEM.format(n=len(titles))}, *said], _one_of("which", ("all", "one", "not_said")))
@@ -1767,7 +1787,7 @@ def _ends_asking(text: str) -> bool:
 
 def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_name: str, log_dir=None,
               act_nudge: str = "", judge=None, editing=None, sort=None, meant=None, gone=None, question: str = "",
-              shut: bool = False, kinds=None, acts=None, which=None, words=None, wish=None) -> dict:
+              shut: bool = False, kinds=None, acts=None, which=None, words=None, wish=None, other=None) -> dict:
     """The loop both run() and run_cloud() share: ask the model; run its
     tool calls; answer. One NUDGE after an empty turn (N4), one CHECK after a
     reply that claims a change no tool made (N6), each at most once an
@@ -1800,8 +1820,8 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
     `gone`. `question`: what the message may answer (last_question).
     `acts` (acts_asked) keeps the tools for titles and animations to what was
     asked, and says what an ask that changed nothing was about; `which`
-    (titles_meant), `words` (words_given) and `wish` (title_wished) are asked
-    for titles.
+    (titles_meant), `words` (words_given), `wish` (title_wished) and `other`
+    (other_words) are asked for titles.
     Without `editing` nothing here changes but one line: with `shut` (no video
     is open to edit) a reply that did nothing about an edit, as `sort` says,
     ends with OPEN_FIRST."""
@@ -1819,6 +1839,7 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
     second: list = []        # and part_gone
     asks: list = []          # and kinds_asked
     about: list = []         # and acts_asked
+    others: list = []        # and other_words
     steered: set = set()     # the turns a tool for the wrong thing was sent back in
     not_cut = 0              # the turn a cut nobody asked for was first sent in
     talk: list = []          # and only_talk, when it had to ask
@@ -1865,6 +1886,13 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
             return {"question"}         # "how do I remove a title?"
         if got == {"new_title", "change_title"} and not editing.titles():
             return {"new_title"}
+        if ("new_title" in got and "change_title" not in got and other is not None and editing.titles()
+                and WHAT_WORDS not in question):
+            from kitty_editor.chat_titles import words_of
+
+            there = [words_of(c) for c in editing.titles()]
+            if once(others, "other_words", lambda *_: other(talk_so_far(), there), None):
+                return got - {"new_title"} | {"change_title"}
         return got
 
     def talk_so_far() -> str:
@@ -1961,6 +1989,11 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
             if got == {"remove_animation"}:             # "yes" to NO_TITLE_BUT
                 return "tell", WANTS_IT_OFF
             return ("end", by_hand(got)) if got and got <= set(BY_HAND) else None
+        if name == "cut_out" and not editing.has_cut() and (span := editing.span(args)):
+            # Times nobody wrote: "cut the pause around 7 seconds" took out 6.5 to 7.5.
+            numbers = _any(_seconds_said(f"{last_user.get('content') or ''} {question}"))
+            if not any(_among(x, numbers, span[2]) for x in _inner(span[:2], span[2])) and (got := wanted()) and got <= set(BY_HAND):
+                return "end", by_hand(got)
         if name in ("set_clip_text", "cut_out") and not there:
             return None
         got = wanted()
@@ -2398,7 +2431,8 @@ def _exchange(messages: list[dict], specs: list[dict], call_tool, ask, model_nam
 def _title_looks(look) -> dict:
     """The short questions about titles and animations, on one model."""
     return {"acts": lambda *asked: acts_asked(*asked, look), "which": lambda *asked: titles_meant(*asked, look),
-            "words": lambda *asked: words_given(*asked, look), "wish": lambda *asked: title_wished(*asked, look)}
+            "words": lambda *asked: words_given(*asked, look), "wish": lambda *asked: title_wished(*asked, look),
+            "other": lambda *asked: other_words(*asked, look)}
 
 
 def _server_error(e: Exception) -> bool:
