@@ -4,7 +4,9 @@ a temporary home. The move itself is tests/test_storage_move.py."""
 
 from __future__ import annotations
 
+import re
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -111,6 +113,25 @@ def test_queued_jobs_only_count_while_the_queue_runs(setup, tmp_path):
     queue.set_paused(d, False)
     d.close()
     assert client.post("/storage/location/prepare", headers=H).json()["busy"][0]["what"] == "jobs"
+
+
+def test_a_join_or_a_link_on_its_way_blocks_the_move(setup):
+    from server import unfinished
+
+    client, *_ = setup
+    with unfinished.during("campaign_join"), unfinished.during("campaign_link"), unfinished.during("animation"):
+        prep = client.post("/storage/location/prepare", headers=H).json()
+        assert prep == {"ready": False, "busy": [{"what": "animation", "count": 1},
+                                                 {"what": "campaigns", "count": 2}]}
+        assert not storage_hold.held()
+    assert client.post("/storage/location/prepare", headers=H).json()["ready"] is True
+
+
+def test_the_card_has_words_for_everything_that_blocks_a_move():
+    root = Path(__file__).resolve().parent.parent
+    kinds = set(re.findall(r'"what": "(\w+)"', (root / "server" / "storage_api.py").read_text(encoding="utf-8")))
+    words = (root / "ui" / "src" / "renderer" / "src" / "lib" / "storageLocation.ts").read_text(encoding="utf-8")
+    assert "campaigns" in kinds and kinds <= set(re.findall(r"case '(\w+)':", words))
 
 
 def test_hold_stops_the_queue_worker_claiming(setup):

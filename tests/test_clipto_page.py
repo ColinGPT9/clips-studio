@@ -5,6 +5,7 @@ sites are the stand-ins on 127.0.0.1; the desktop app is played here."""
 
 import json
 import re
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -158,12 +159,33 @@ def test_a_pc_that_blocks_it_is_noticed_before_the_switch(world):
     assert world.db.get_watch(watch)["clipto"] == ""
 
 
-def test_a_browser_picked_and_left_without_signing_in_is_put_back():
-    """It is the same for every channel, so the ones that run would stop. The
-    box has no React test harness: read in its source, as test_ui_steps.py does."""
-    source = (UI / "components" / "watch" / "CliptoBox.tsx").read_text(encoding="utf-8")
-    left = source[source.index("live.current = false"):source.index("}, [watch.id])")]
-    assert "left.browser !== before.current && !left.signed_in" in left and "clipto.chooseBrowser(before.current)" in left
+@pytest.mark.parametrize("site", ["content_rewards", "vyro"])
+def test_a_browser_picked_in_the_box_is_the_apps_only_once_signed_in(world, site):
+    """It is the same for every channel, and those that run have to go on."""
+    _connected(world)
+    world.signed_in()
+    world.db.set_clipto_signin("vyro", "ok")
+    world.db.set_clipto_browser("chrome")
+    edge, before = {"site": site, "browser": "msedge"}, {"site": "ok", "api": "ok", "vyro": "ok"}
+
+    def closed():
+        world.desktop.pc["signin_open"] = False
+        assert _until(lambda: not world.ask("GET", "/clipto/status")["window_open"])
+        return world.db.clipto_browser(), world.db.clipto_signin()
+
+    world.clipto.page(8765)._works.clear()
+    said = world.ask("GET", "/clipto/status?browser=msedge")
+    assert (said["browser"], said["signed_in"], [s["state"] for s in said["sites"]]) == ("msedge", False, ["", ""])
+    assert world.ask("POST", "/clipto/try", {"browser": "msedge"}) == {"problem": ""} and world.desktop.done("try") == [("msedge", {})]
+    said = world.ask("POST", "/clipto/sign-in", edge)
+    assert said["browser"] == "msedge" and world.desktop.done("sign_in")[-1][0] == "msedge"
+    assert closed() == ("chrome", before)       # closed without signing in
+    assert world.ask("GET", "/clipto/status")["browser"] == "chrome"
+    world.desktop.knows["msedge"] = True
+    world.ask("POST", "/clipto/sign-in", edge)
+    assert closed() == ("msedge", {"site": "ok", "api": "ok", "vyro": "ended"} if site == "content_rewards" else {"site": "", "api": "ok", "vyro": "ok"})
+    # The box has no React test harness: read in its source, as test_ui_steps.py does.
+    assert "clipto.chooseBrowser" not in FILES[1].read_text(encoding="utf-8")
 
 
 def test_another_browser_is_started_once_and_sign_in_does_not_wait_for_the_box(world):
@@ -173,7 +195,7 @@ def test_another_browser_is_started_once_and_sign_in_does_not_wait_for_the_box(w
     assert _until(lambda: world.desktop.done("check_sign_in") and world.ask("POST", "/clipto/try")["problem"] == "")
     # The button stays: a press while the browser starts for the first time was lost.
     box = FILES[1].read_text(encoding="utf-8")
-    pick = box[box.index("setStatus(await clipto.chooseBrowser(b))"):]
+    pick = box[box.index("setStatus(await clipto.status(0, b))"):]
     assert "await check()" not in pick[:pick.index("/>")] and "void check()" in pick[:pick.index("/>")]
 
 
@@ -181,7 +203,8 @@ def test_the_box_asks_until_the_picked_browser_was_looked_at():
     """Going back while the other browser still starts: the check of this one
     comes after that, later than the box's own try."""
     box = FILES[1].read_text(encoding="utf-8")
-    assert "const waiting = status !== null && !status.signed_in" in box
+    # One site is enough to be signed in, and Vyro's window can still be open.
+    assert "const waiting = status !== null && (status.window_open || !status.signed_in)" in box
     assert "seen?.browser === fresh.browser ? fresh : seen" in box
 
 
@@ -200,6 +223,7 @@ def test_stop_on_the_queue_says_that_a_campaigns_next_video_still_runs():
 
 def test_a_chosen_browser_that_was_uninstalled(world):
     world.woop()
+    _connected(world)
     world.signed_in()
     watch = world.watch()
     world.db.set_clipto_browser("chrome")
@@ -210,9 +234,7 @@ def test_a_chosen_browser_that_was_uninstalled(world):
     assert world.db.clipto_browser() == "chrome" and world.db.clipto_signin()["site"] == "ok"  # only looked at
     world.desktop.knows["msedge"] = True
     world.ask("POST", "/clipto/sign-in")
-    [(browser, args)] = world.desktop.done("sign_in")
-    assert browser == "msedge" and world.db.clipto_browser() == "msedge"
-    _person_agrees(world, args["address"])
+    assert world.desktop.done("sign_in")[-1][0] == "msedge" and world.db.clipto_browser() == "msedge"
     world.desktop.pc["signin_open"] = False
     assert _until(lambda: world.ask("GET", "/clipto/status")["signed_in"])
     world.desktop.pc.update(here=False, installed={"chrome": False, "msedge": False})
@@ -278,6 +300,22 @@ def test_one_window_two_stops(world):
     assert _until(lambda: world.ask("GET", "/clipto/status")["signed_in"])
     text = json.dumps(world.told.events) + page.text
     assert not any(token in text for token in [*world.cr.access, *world.cr.refresh])
+
+
+def test_from_the_close_on_the_row_says_that_it_looks(world):
+    go, call = threading.Event(), world.desktop.call
+    world.desktop.call = lambda name, *a, **k: (name != "check_sign_in" or go.wait(10)) and call(name, *a, **k)
+    said = world.ask("POST", "/clipto/sign-in")
+    assert said["window_open"] and not said["checking"]
+    time.sleep(0.1)
+    assert not world.ask("GET", "/clipto/status")["checking"]       # the window is still open
+    world.desktop.pc["signin_open"] = False
+    assert _until(lambda: world.ask("GET", "/clipto/status")["checking"])
+    go.set()
+    assert _until(lambda: not world.ask("GET", "/clipto/status")["window_open"])
+    assert not world.ask("GET", "/clipto/status")["checking"]
+    world.desktop.pc["signin_open"] = True
+    assert not world.ask("POST", "/clipto/sign-in")["checking"]     # the next window starts anew
 
 
 def test_the_missing_half_is_asked_alone(world):
@@ -358,7 +396,7 @@ def test_what_has_to_be_there_first(world):
     world.woop()
     assert world.ask("PUT", f"/watches/{watch}/clipto", on, 409)["detail"].startswith("Choose where this channel's clips go")
     world.db.set_watch(watch, publish=json.dumps({"platforms": ["youtube"]}))
-    assert world.ask("PUT", f"/watches/{watch}/clipto", on, 409)["detail"] == "Sign in to Content Rewards first."
+    assert world.ask("PUT", f"/watches/{watch}/clipto", on, 409)["detail"] == "Sign in to Content Rewards or Vyro first."
     world.signed_in()
     world.ask("PUT", f"/watches/{watch}/clipto", {"on": True}, 400)          # not without the box's OK
     assert world.db.get_watch(watch)["clipto"] == ""
@@ -426,6 +464,64 @@ def test_a_typed_name_and_the_persons_own_creators_first(world):
     assert not any(p.startswith("/c/campaigns/") for p in world.sites.asked("cr"))      # and no campaign's page
     assert not re.search(r"budget|cents|\$\d", json.dumps({**shown, "campaigns": [
         {k: v for k, v in c.items() if k != "name"} for c in shown["campaigns"]]}))
+
+
+def test_a_person_who_asks_gets_an_answer_from_now(world):
+    """A campaign that opened after the list was read an hour ago, by its name and by its link."""
+    _campaigns(world)
+    now = [time.time()]
+    world.clipto.look.now = lambda: now[0]
+    world.ask("GET", "/clipto/campaigns")
+    world.clipto.page(8765)._clock = lambda: now[0]
+    asked = lambda: [p for p in world.sites.asked("cr") if not p.startswith("/c/campaigns/")]       # noqa: E731
+    before = len(asked())
+    new = world.sites.add(campaign("Tidewalker Clips", description="Clips from https://www.twitch.tv/tidewalker"))
+    now[0] += 60
+    assert world.ask("GET", "/clipto/campaigns?q=tidewalker")["campaigns"] == [] and len(asked()) == before      # read a minute ago
+    now[0] += 90
+    assert world.ask("GET", "/clipto/campaigns")["campaigns"] and len(asked()) == before      # only opened: once an hour, as before
+    assert [c["name"] for c in world.ask("GET", "/clipto/campaigns?q=tidewalker")["campaigns"]] == ["Tidewalker Clips"]
+    again = len(asked())
+    assert again > before
+    for typed in ("tide", "tidew", "tidewalker cl"):
+        world.ask("GET", f"/clipto/campaigns?q={typed}")
+    assert len(asked()) == again                # not at every letter
+    # Its page was read before it opened, and is read again at the press.
+    link = f"{world.sites.cr_url}/c/campaigns/{new['uuid']}"
+    new["status"] = "paused"
+    assert world.ask("POST", "/clipto/campaigns/add", {"campaign": link}, status=409)
+    new["status"] = "active"
+    assert world.ask("POST", "/clipto/campaigns/add", {"campaign": link})["channel"] == {"platform": "twitch", "channel": "tidewalker"}
+
+
+def test_typing_while_the_lists_are_still_being_read_reads_none_twice(world):
+    _campaigns(world)
+    world.clipto.look.web.every = 0.2       # between two pages of a site
+    opened = threading.Thread(target=world.ask, args=("GET", "/clipto/campaigns"))
+    opened.start()
+    _until(lambda: world.sites.asked("cr"))
+    assert [c["name"] for c in world.ask("GET", "/clipto/campaigns?q=moonp")["campaigns"]] == [ONE]
+    opened.join()
+    lists = [p for p in world.sites.asked("cr") if not p.startswith("/c/campaigns/")]
+    assert len(lists) == len(set(lists))
+
+
+def test_a_site_that_cant_be_reached_answers_from_the_list_there_is(world):
+    one, *_ = _campaigns(world)
+    now = [time.time()]
+    world.clipto.look.now = lambda: now[0]
+    link = f"{world.sites.cr_url}/c/campaigns/{one['uuid']}"
+    world.ask("GET", "/clipto/campaigns?q=moonp")
+    world.ask("POST", "/clipto/campaigns/add", {"campaign": link})
+    world.clipto.page(8765)._clock = lambda: now[0]
+    now[0] += 600
+    world.sites.down.update(dict.fromkeys(("/llms.txt", "/c/discover/clipping.md", "/reach", f"/c/campaigns/{one['uuid']}"), 0))
+    asked = len(world.sites.log)
+    for typed in ("moonp", "moonpet", "moonpetal"):
+        shown = world.ask("GET", f"/clipto/campaigns?q={typed}")
+        assert [c["name"] for c in shown["campaigns"]] == [ONE] and shown["problem"] == ""
+    assert len(world.sites.log) == asked + 3            # each list once more, not at every letter
+    assert world.ask("POST", "/clipto/campaigns/add", {"campaign": link})["name"] == ONE
 
 
 def test_the_lists_are_read_only_when_the_window_is_opened(world):
@@ -504,7 +600,7 @@ def test_one_the_app_cannot_do_says_why(world):
                      (tiktok, "It doesn't take the places you post to.")):
         assert world.ask("POST", add, {"campaign": one["uuid"], "watch_id": watch}, 409)["detail"] == why
     for not_one in ("https://example.com/c/campaigns/" + apply["uuid"], "hello"):
-        assert world.ask("POST", add, {"campaign": not_one}, 409)["detail"] == "That isn't a campaign on Content Rewards."
+        assert world.ask("POST", add, {"campaign": not_one}, 409)["detail"] == "That isn't a campaign on Content Rewards or Vyro."
     # A pasted one that isn't there names no creator, so the answer doesn't either.
     gone = "00000000-0000-4000-8000-000000000000"
     assert world.ask("POST", add, {"campaign": gone}, 409)["detail"] == "This campaign isn't open."
@@ -535,7 +631,8 @@ def test_the_list_of_what_happened(world):
     d.insert_watch_item("v4", watch_id=watch, title="Fourth", clipto_state="ended", clipto_note="The campaign ended.")
     for i, (status, more) in enumerate((("awaiting_confirmation", {}), ("confirmed", {}), ("rejected", {"confirmation_note": "Too dark"}),
                                         ("failed", {"status_reason": "Content Rewards refused this link"}), ("waiting_url", {}),
-                                        ("ready", {"status_reason": "Link your TikTok account on Content Rewards"}), ("ready", {}))):
+                                        ("ready", {"status_reason": "Link your TikTok account on Content Rewards"}), ("ready", {}),
+                                        ("awaiting_confirmation", {"status_reason": "Check Vyro: it may have gone in"}))):
         row = d.insert_submission(campaign_id=c, video_id="v1", start_s=i, end_s=i + 1, platform="youtube", method="content_rewards")
         d.set_submission(row[0] if isinstance(row, tuple) else row, status=status, post_url=f"https://youtu.be/{i}", **more)
     said = world.ask("GET", f"/watches/{watch}/clipto")
@@ -543,12 +640,36 @@ def test_the_list_of_what_happened(world):
     got = [(e["what"], e["detail"]) for e in said["happened"]]
     for one in (("joined", ""), ("skipped", "You have to apply for this campaign."), ("normal", "No open campaign for this creator."), ("in", ""), ("approved", ""),
                 ("refused", "Too dark"), ("failed", "Content Rewards refused this link"),
-                ("waits", "Link your TikTok account on Content Rewards")):
+                ("waits", "Link your TikTok account on Content Rewards"), ("unsure", "Check Vyro: it may have gone in")):
         assert one in got
     assert sum(what == "waits" for what, _ in got) == 1      # one that is just on its way says nothing
     assert sum(what == "in" for what, _ in got) == 3
     assert not any(detail == "The campaign ended." for _, detail in got)     # the campaign's own line says it
     assert all(abs(e["at"] - time.time()) < 120 for e in said["happened"])
+    assert {e["title"] for e in said["happened"] if e.get("platform")} == {"First"}     # which video a link is of
+    # What only the person can do, for the title and one Windows notification.
+    assert said["accounts"] == world.ask("GET", "/clipto/status")["accounts"] == ["Link your TikTok account on Content Rewards"]
+    assert world.ask("GET", f"/watches/{world.watch('Somebody Else')}/clipto")["accounts"] == []
+
+
+def test_the_channels_boxes_are_read_one_after_the_other(world, monkeypatch):
+    """The page asks for all of them at once. Side by side they hinder each other."""
+    watches, now, most, real = [world.watch(f"Creator {n}") for n in range(5)], [], [], clipto_page.Page.happened
+
+    def happened(page, d, watch_id):
+        now.append(watch_id)
+        most.append(len(now))
+        time.sleep(0.05)
+        now.remove(watch_id)
+        return real(page, d, watch_id)
+
+    monkeypatch.setattr(clipto_page.Page, "happened", happened)
+    asked = [threading.Thread(target=world.ask, args=("GET", f"/watches/{watch}/clipto")) for watch in watches]
+    for one in asked:
+        one.start()
+    for one in asked:
+        one.join()
+    assert most == [1] * 5
 
 
 # ---- the page's own code -----------------------------------------------------------------------------------
@@ -564,6 +685,13 @@ def test_every_text_goes_through_t():
         for name, value in re.findall(r'\b(title|aria-label|placeholder)="([^"]+)"', source):
             assert value.startswith("https://"), (path.name, name, value)
         assert "—" not in source and "credit" not in source.lower()
+
+
+def test_a_campaigns_new_channel_is_added_switched_off():
+    """After Cancel in the box that opens next, nothing of it may be posted."""
+    source = (UI / "pages" / "Watch.tsx").read_text(encoding="utf-8")
+    body = source[source.index("const addCampaignChannel"):]
+    assert "choices.options, undefined, false)" in body[:body.index("return added.id")]
 
 
 def test_two_channels_never_share_one_choice():

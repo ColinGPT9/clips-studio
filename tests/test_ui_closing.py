@@ -82,16 +82,30 @@ def test_every_kind_and_every_ending_has_words(tmp_path):
     from server import unfinished
 
     source = (ROOT / "server" / "unfinished.py").read_text(encoding="utf-8")
-    kinds = set(unfinished._JOBS.values()) | {"upload", "thumbnail", "animation", "voiceover", "export", "model", "speech_model", "editor_export", "editor_save"}
+    kinds = set(unfinished._JOBS.values()) | {"upload", "thumbnail", "animation", "voiceover", "export", "model", "speech_model", "editor_export", "editor_save",
+                                                  "campaign_join", "campaign_link"}
     assert set(re.findall(r'"what": "(\w+)"', source)) <= kinds
     ends = ["carries_on", "press_start", "press_retry", "sends_rest", "check_account", "make_again",
-            "models_page", "settings"]
+            "models_page", "settings", "joins_next", "looks_next"]
     assert all(e in source for e in ends)
     cases = [{"what": k, "title": t, "next": e} for k in sorted(kinds) for t in ("", "A title") for e in ends]
     for case, q in zip(cases, _run(tmp_path, cases, "return m.closingQuestion(m.readUnfinished({items: [c]}))"),
                        strict=True):
         assert q and "is not finished." in q["message"] and q["detail"], case
         assert "{" not in q["message"] + q["detail"], case
+
+
+def test_a_join_and_a_link_on_their_way(tmp_path):
+    items = [{"what": "campaign_join", "title": "Example Clipping", "next": "joins_next"},
+             {"what": "campaign_link", "title": "Big win", "next": "looks_next"},
+             {"what": "campaign_link", "title": "", "next": "carries_on"}]
+    [got] = _run(tmp_path, [items], "return m.closingQuestion(m.readUnfinished({items: c}))")
+    assert got["detail"].split("\n") == [
+        "Joining the campaign “Example Clipping” is not finished. "
+        "Clips Kitty looks at the campaign the next time you open it, and joins if that did not go through.",
+        "Putting the link of “Big win” into its campaign is not finished. The next time you open it, Clips Kitty "
+        "checks on the site whether the link went in, and says so next to the link when it cannot be sure.",
+        "Putting a link into its campaign is not finished. Clips Kitty carries on with it the next time you open it."]
 
 
 def test_titles_are_shown_as_they_are_and_short(tmp_path):

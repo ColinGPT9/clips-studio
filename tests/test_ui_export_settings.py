@@ -369,8 +369,10 @@ def _dashboard_feed(tmp_path, events):
     Activity feed adds for each event, or None. Its t() shows each word it is
     given as «word», so a line shows which of its words were translated."""
     page = _source("pages/Dashboard.tsx")
-    describe = page[page.index("function describeEvent("):]
-    describe = describe[: describe.index("\n}\n") + 3]
+    describe = ""
+    for name in ("describeEvent", "publishActivityLine"):
+        part = page[page.index(f"function {name}("):]
+        describe += part[: part.index("\n}\n") + 3]
     jobs = (LIB / "exportJobs.ts").read_text(encoding="utf-8")
     (tmp_path / "exportJobs.ts").write_text(jobs, encoding="utf-8")
     module = tmp_path / "dashboard.ts"
@@ -443,6 +445,30 @@ def test_the_dashboard_feed_tells_when_an_export_starts_and_ends_never_its_json(
     # A null is no line at all, not an empty one.
     page = _source("pages/Dashboard.tsx")
     assert re.search(r"const msg = describeEvent\(e, exportsSaid\.current\)\n\s*if \(msg !== null\) \{", page)
+
+
+def test_the_dashboard_feed_never_shows_a_line_of_code(tmp_path):
+    """"4:12:47 PM {"type":"clipto"}" stood there each time Clipto Mining moved
+    on. Every kind of event the engine sends, bare, and one it doesn't have yet."""
+    kinds = set()
+    for folder in ("server", "core", "campaigns", "publish", "kitty_editor"):
+        for path in (ROOT / folder).rglob("*.py"):
+            source = path.read_text(encoding="utf-8")
+            for sent in re.finditer(r"(?:publish|emit|_emit|_tell|_say|_pull_event)\(\s*\{\s*[\"']type[\"']: [\"'](\w+)", source):
+                kinds.add(sent.group(1))
+    assert kinds >= {"queue", "automation", "clipto", "campaign", "publish", "job", "progress", "clip_replaced",
+                     "clip_file_replaced", "connected_accounts", "editor_project", "editor_animations", "editor_export",
+                     "editor_voiceover", "publish_sync", "publish_space", "publish_retry", "model_pull"}
+    told = {"job", "progress", "model_pull", "publish_retry"}       # these always had words
+    quiet = [*sorted(kinds - told), "not_made_yet"]
+    assert _dashboard_feed(tmp_path, [{"type": kind, "id": "7"} for kind in quiet]) == [None] * len(quiet)
+    # A YouTube upload sends one for every step: only how it ended is told.
+    ends = [{"type": "publish", "phase": "upload", "fraction": 0.4, "message": "Uploading"},
+            {"type": "publish", "phase": "done", "terminal": "done", "message": "Published on YouTube"},
+            {"type": "publish", "phase": "failed", "terminal": "failed", "message": "The upload was refused."},
+            {"type": "publish", "phase": "checked", "terminal": "checked", "message": "YouTube locked this video to private."}]
+    assert _dashboard_feed(tmp_path, ends) == [
+        None, "«Published on YouTube»", "YouTube: «The upload was refused.»", "«YouTube locked this video to private.»"]
 
 
 def test_the_feed_forgets_old_exports_but_never_a_running_one(tmp_path):

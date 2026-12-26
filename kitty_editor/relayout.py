@@ -69,6 +69,11 @@ def has_pending(data_dir, project_id: str) -> bool:
     return _read_pending(data_dir, project_id) is not None
 
 
+def pending_video(data_dir, project_id: str) -> str:
+    """The video the pending layout plays, "" when none is pending."""
+    return str((_read_pending(data_dir, project_id) or {}).get("video") or "")
+
+
 def drop(data_dir, project_id: str) -> None:
     """Forget the layout made for the project: the person was told it did
     not go in and to try again, so it must never go in later on its own (at

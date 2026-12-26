@@ -28,11 +28,12 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   Gaming / Reaction, Sports, Vertical Live or Longform. Thanks to @niloysannyal for the idea. (#300)
 
 - **Clipto Mining: your clips in the creator's campaign, by itself.** Many creators pay for clips
-  of their streams. Turn on **Clipto Mining** on a watched channel, sign in to Content Rewards once,
+  of their streams. Turn on **Clipto Mining** on a watched channel, sign in to Content Rewards or Vyro once,
   and Clips Kitty does the rest for every new video: it finds the creator's campaign, joins it, makes
   the clips, posts them on your accounts and puts each post's link in. Or start from a campaign:
   **Add a campaign** finds one by its name or link and adds the creator's channel for you. You choose
-  Chrome or Edge, and what happens to a video without a campaign: do nothing, or post normally.
+  Chrome or Edge, and what happens to a video without a campaign: do nothing, or post normally. It
+  works with both sites: one sign-in is enough, and when one is out, the other goes on.
   Campaign clips say "Ad" on their first seconds. It is off until you turn it on, it needs WoopSocial, and Clips Kitty takes no share. A campaign's
   rules and its payments are between you and the campaign. The new guide,
   [Clipto Mining](docs/CLIPTO-MINING.md), says how it works.
@@ -230,6 +231,10 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Fixed
 
+- **A clip you opened in the editor keeps its video.** With "Delete each watched video's download once its
+  clips are published" ticked, Clips Kitty also deleted a download that an editor project still played,
+  and the project opened without its video. It now stays until no project uses it any more.
+
 - **Clips keep the exact colours of the video they come from.** In regular vertical clips, reds and
   skin came out a little too bright and orange and strong greens too dark, and coloured captions
   were slightly off in every kind of clip. Nothing is added to the picture: it now matches the
@@ -251,6 +256,9 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   played the newer one's video. And the question before **Process again** says what happens: a
   new clip with the same start and end as one you have replaces it, and clips the run does not pick
   again stay as they are.
+- **AI Chat finds its models after every start.** When it was open as you closed Clips Kitty, it could come back
+  with "No model available." and stay like that. It now waits for the app to be ready, and so does the
+  Dashboard, whose list of videos could stay empty until the next video was done.
 - **The progress bar no longer stays at "55%" for a video that has finished.** That happened when it
   ended while you were on a page without the bar, such as the Editor.
 - **A video you add while the others are still being sent stays in the list.** The seconds after

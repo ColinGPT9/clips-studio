@@ -1470,6 +1470,8 @@ its own.
  "publish": {"mode": "auto", "platforms": ["youtube", "tiktok"]}}
 ```
 
+`"enabled": false` puts the channel on the list switched off.
+
 `channel` accepts a channel link, an `@handle` or a bare name. `publish` is
 optional and takes the same fields as the watch's `publish` below, so a
 hands-off channel is one request. A YouTube channel
@@ -1766,22 +1768,33 @@ Every route here except the callback and the two bridge ones needs the
 sentence to show. No answer holds an amount of money, or anything of a sign-in but whether
 it holds.
 
-- `GET /clipto/status?wait=5`: `{here, browser, browsers, problem, signin: {site, api}, signed_in,
-  signed_out, said, window_open}`. `here`: the desktop app has said what the PC has. A sign-in half is `ok`, `ended` or empty; `signed_in` needs both.
-  `said`: why the last sign-in didn't take, as a sentence, else empty.
-  `wait` gives the desktop app up to 5 seconds to say what the PC has.
+- `GET /clipto/status?wait=5`: `{here, browser, browsers, problem, signin: {site, api}, sites, signed_in,
+  signed_out, said, window_open, checking, accounts}`. `here`: the desktop app has said what the PC has. `sites` has one
+  `{id, name, state, note}` for `content_rewards` and one for `vyro`: `state` is `ok`, `ended` or empty, `note` a
+  sentence to show beside it. `signed_in`: one site is enough. `signin` has Content Rewards' two halves, the
+  site and the connection, and `vyro` once that was used. `said`: why the last sign-in there didn't take, as a
+  sentence, else empty. `checking`: the sign-in window was closed, and the site is looked at. `accounts`: what the
+  person has to link on a site before links that wait can go in, a sentence each.
+  `wait` gives the desktop app up to 5 seconds to say what the PC has. `browser=msedge` answers as it would be
+  with that browser, which was only picked so far.
 - `PATCH /clipto/settings` `{"browser": "chrome" | "msedge"}`.
-- `POST /clipto/try`: starts that browser once without a window. `{problem}`, empty when it works.
-- `POST /clipto/sign-in`: opens the sign-in window at the half that is missing. The connection is asked
-  first whether it still holds.
+- `POST /clipto/try` `{browser?}`: starts that browser once without a window. `{problem}`, empty when it works.
+- `POST /clipto/sign-in` `{site?, browser?}`: opens the sign-in window of `content_rewards` (when left out, at
+  what is missing or has run out there; the connection is asked first whether it still holds) or `vyro`. Another
+  `browser` than the one in use is used from the moment the person is signed in in it.
   `GET /clipto/callback` is where that window comes back.
 - `GET /clipto/campaigns?q=`: open campaigns by name or link, the person's own creators first:
-  `{campaigns: [{uuid, address, name, brand, platforms, pool, reason}], problem}`.
+  `{campaigns: [{uuid, address, name, brand, platforms, pool, reason, site}], problem, more}`.
+  `more` is a sentence for an empty answer: a site's campaigns aren't in it before the person is signed in there.
 - `POST /clipto/campaigns/add` `{campaign, watch_id?}`: keeps a campaign for its creator's channel.
   Answers `{watch_id, name}`, or `{channel, name}` when that channel isn't watched yet; `channel` is
   `null` when the campaign's page names none. Add the channel, then ask again with its id.
-- `GET /watches/{id}/clipto`: `{on, without, links, left, in, cannot, doing, happened}`. `doing` is
-  `{text, at}`, with `campaign` and `address` when it waits because of one campaign's page.
+- `GET /watches/{id}/clipto`: `{on, without, links, left, in, accounts, cannot, doing, happened}`. `doing` is
+  `{text, at}`, with `campaign` and `address` when it waits because of one campaign's page. A line of
+  `happened` is `joined`, `sends` (the link is going in), `in`, `waits` (not in yet, and why), `checks` (it was
+  cut off, and the site is asked), `unsure` (nobody can say, and where to look), `approved`, `refused`, `failed`,
+  `skipped`, `normal` or `ended`. `again` on one that waits for an account the person has to link: when the link is
+  tried next, in Unix seconds.
 - `PUT /watches/{id}/clipto` `{on?, without?, agreed?}`: `without` is `nothing` or `normal`, for a
   video without a campaign. Turning it on needs `agreed: true`, the person's one OK. It
   also switches that channel and automation on, so other channels whose `enabled` is true start too.
@@ -1798,10 +1811,11 @@ any request with an `Origin` header.
   Chrome and Edge this PC has, the person's normal one, which this PC's rules block, and
   whether the sign-in window is open. Answers `{job}` at once when there is one, else
   `{"job": null}` after `hold` seconds (25 at most). A job is `{job, name, browser, args, limit_s}`;
-  `name` is `try`, `sign_in`, `check_sign_in`, `read`, `join` or `submit_page`. A campaign
+  `name` is `try`, `sign_in`, `check_sign_in`, `read`, `join`, `submit_page` or, on Vyro, `links` (the
+  person's own posts in a campaign). `args.site` is `vyro` for a job there. A campaign
   is named by its id, never by an address.
 - `POST /clipto/bridge/done` `{job, ok, result?, error?}`: how it ended. `error` is
-  `signed_out`, `robot_check`, `changed`, `gone`, `ended`, `apply`, `invite`, `offline`,
+  `signed_out`, `robot_check`, `changed`, `gone`, `ended`, `apply`, `invite`, `region`, `offline`,
   `timeout`, `no_browser`, `blocked`, `signin_open`, `crashed` or `not_allowed`. Answers
   `{taken}`: false when the engine stopped waiting.
 

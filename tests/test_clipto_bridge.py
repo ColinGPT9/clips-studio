@@ -130,6 +130,42 @@ def test_what_the_pc_has_is_forgotten_when_the_app_is_gone():
                                "blocked": {"chrome": False, "msedge": False}, "signin_open": False}
 
 
+def test_each_site_has_its_own_time_and_its_own_rests():
+    bridge = Bridge()
+    with Desktop(bridge, lambda job: {"ok": False, "error": "robot_check"} if "robot" in job["args"].get("uuid", "") else
+                 {"ok": True, "result": {}}) as desktop:
+        bridge.call("submit_page", "chrome", site="vyro", uuid="a")
+        bridge.call("submit_page", "chrome", uuid="a")
+        assert [job["limit_s"] for job in desktop.jobs] == [240, 90]
+
+        def why(**args) -> str:
+            try:
+                bridge.call("read", "chrome", **args)
+            except BrowserError as e:
+                return e.reason
+            return ""
+
+        # Two robot checks on one site: that site rests, the other goes on.
+        assert [why(site="vyro", uuid=u) for u in ("robot 1", "robot 1", "robot 2", "a")] == \
+            ["robot_check", "resting", "robot_check", "resting"]
+        assert why(uuid="a") == "" and why(uuid="robot 1") == "robot_check"
+        bridge.call("sign_in", "chrome", site="vyro")
+        assert why(site="vyro", uuid="a") == "" and why(uuid="robot 1") == "resting"
+
+
+def test_how_long_a_campaign_still_rests_can_be_asked():
+    now = [1000.0]
+    bridge = Bridge(clock=lambda: now[0])
+    assert bridge.rest_left("vyro", "a") == 0
+    bridge._checked("vyro", "a")
+    now[0] += 600
+    assert (bridge.rest_left("vyro", "a"), bridge.rest_left("vyro", "b"), bridge.rest_left("content_rewards", "a")) == (3000, 0, 0)
+    bridge._checked("vyro", "b")        # a second one within the hour: the whole site
+    assert bridge.rest_left("vyro", "a") == bridge.rest_left("vyro", "c") == 6 * 3600
+    now[0] += 6 * 3600
+    assert bridge.rest_left("vyro", "a") == 0 and not bridge._rests("vyro", "a")
+
+
 def test_a_long_job_is_no_sign_that_the_app_is_gone():
     """A slow page takes longer than SEEN_S, and the desktop app asks for nothing meanwhile."""
     now, seen = [100.0], []
@@ -148,7 +184,7 @@ def test_a_long_job_is_no_sign_that_the_app_is_gone():
 
 
 def test_a_job_that_does_not_exist_is_a_mistake_here():
-    for name, browser in (("pay", "chrome"), ("join", "firefox")):
+    for name, browser in (("pay", "chrome"), ("join", "firefox"), ("submit_page_vyro", "chrome")):
         with pytest.raises(ValueError):
             Bridge().call(name, browser)
 

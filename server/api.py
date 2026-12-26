@@ -1322,6 +1322,8 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             # NULL, so passing None through turns a perfectly ordinary link
             # into a 500 — the pipeline is what should report a bad URL.
             _pin_then(d, payload, data_dir)
+            if not body.longform:
+                payload.update(automation.made_again(d, vid))
             job_id = d.add_job("process", json.dumps(payload), video_id=vid or "")
         finally:
             d.close()
@@ -1674,6 +1676,8 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 except HTTPException as e:
                     skipped.append({"url": url, "reason": "bad_option", "detail": str(e.detail)[:200]})
                     continue
+                if not item.longform:
+                    payload.update(automation.made_again(d, vid))
                 job_id = d.add_job("process", json.dumps(payload), video_id=vid or "")
                 created.append({"url": url, "job_id": job_id, "video_id": vid or ""})
         finally:
@@ -2065,6 +2069,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             payload = _process_options(body, {"url": src["url"], "force": True}, data_dir=data_dir)
             _pin_then(d, payload, data_dir)
             payload["replace_untouched"] = True
+            payload.update(automation.made_again(d, video_id))      # a campaign's clips keep their "Ad"
             if queue.duplicate_of(d, video_id) is not None:
                 raise HTTPException(409, "This video is already waiting or being made. Let that finish "
                                          "first, or remove it from the queue.")

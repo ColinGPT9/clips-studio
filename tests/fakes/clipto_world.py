@@ -28,6 +28,7 @@ sys.path.insert(0, str(HERE.parent))
 
 from fakes.campaign_sites_standin import CampaignSites, examples  # noqa: E402
 from fakes.content_rewards_standin import ContentRewards  # noqa: E402
+from fakes.vyro_standin import campaign as vyro_campaign  # noqa: E402
 from fakes.woopsocial_standin import WoopSocialStandIn  # noqa: E402
 
 
@@ -97,8 +98,8 @@ class ChannelFeed:
 
 
 class World:
-    """All of it together. `ports`: the first of the range 9500 to 9519 for a
-    desktop round, or 0 for any free ones."""
+    """All of it together, Vyro too (`sites.vyro`). `ports`: the first of 15 for
+    a desktop round, as 9500, or 0 for any free ones."""
 
     def __init__(self, ports: int = 0, *, video: str = "", person: bool = True, publish_after: float = 5.0):
         at = (lambda n: ports + n) if ports else (lambda n: 0)
@@ -106,6 +107,7 @@ class World:
         self.cr = ContentRewards(at(10), sites=self.sites)
         # A plain browser window has nobody to press its buttons.
         self.sites.person = person
+        self.sites.vyro.person = person
         self.cr.person = "write" if person else ""
         self.woop = WoopSocialStandIn(at(12))
         self.woop.publish_after = publish_after
@@ -128,8 +130,11 @@ class World:
 
     def state(self) -> dict:
         """What reached the outside: joins, posts, links."""
-        with self.sites.lock, self.cr.lock, self.woop.lock:
-            return {"joins": list(self.sites.joins), "form_links": list(self.sites.submissions),
+        vyro = self.sites.vyro
+        with self.sites.lock, vyro.lock, self.cr.lock, self.woop.lock:
+            return {"vyro": {"joins": list(vyro.joins), "links": [s["url"] for s in vyro.submissions],
+                             "presses": [p["text"] for p in vyro.presses], "asked": len(vyro.log)},
+                    "joins": list(self.sites.joins), "form_links": list(self.sites.submissions),
                     "links": [{"url": s["post"]["url"], "status": s["status"]} for s in self.cr.submissions],
                     "posts": [{"id": p["id"], "schedule": p["schedule"], "text": p["content"][0].get("text", ""),
                                "sent": [{k: c.get(k) for k in ("platform", "deliveryStatus", "externalPostUrl")}
@@ -146,6 +151,8 @@ def main() -> None:
     args = parser.parse_args()
     with World(args.ports, video=args.video, publish_after=args.publish_after) as world:
         world.sites.add(*examples())
+        world.sites.vyro.add(vyro_campaign("Moonpetal Night Clips", brief=[
+            ("Content to use", ["https://www.twitch.tv/moonpetal"]), ("Hashtags", ["#moonpetal #VyroPartner"])]))
         print("\n".join(f"{name}={value}" for name, value in world.env().items()), flush=True)
         threading.Event().wait()
 

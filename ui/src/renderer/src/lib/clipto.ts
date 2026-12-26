@@ -7,6 +7,17 @@ import { plainRequest, sessionHeaders } from './api'
 export type CliptoBrowser = 'chrome' | 'msedge'
 export const BROWSER_NAME: Record<CliptoBrowser, string> = { chrome: 'Chrome', msedge: 'Edge' }
 
+export type CliptoSiteId = 'content_rewards' | 'vyro'
+
+/** One campaign site and whether the person is signed in there. */
+export interface CliptoSite {
+  id: CliptoSiteId
+  name: string
+  state: '' | 'ok' | 'ended'
+  /** A sentence to show beside it, or ''. */
+  note: string
+}
+
 /** The browser and the sign-in, the same for every channel. */
 export interface CliptoStatus {
   /** The desktop app has said which browsers this PC has. */
@@ -16,19 +27,25 @@ export interface CliptoStatus {
   browsers: CliptoBrowser[]
   /** Why no switch can go on here, '' when nothing is in the way. */
   problem: string
-  signin: { site: '' | 'ok' | 'ended'; api: '' | 'ok' | 'ended' }
-  /** Both halves hold: the site in its browser, and the connection. */
+  signin: { site: '' | 'ok' | 'ended'; api: '' | 'ok' | 'ended'; vyro?: 'ok' | 'ended' }
+  sites: CliptoSite[]
+  /** One site is enough. Content Rewards' needs both halves: the site in its
+   *  browser, and the connection. */
   signed_in: boolean
   /** A sign-in there was has run out. */
   signed_out: boolean
   /** Why the last sign-in didn't take, '' when there is nothing to say. */
   said: string
   window_open: boolean
+  /** The person closed that window, and the engine looks whether they are signed in. */
+  checking: boolean
+  /** What to link on a site before the links that wait can go in, a sentence each. */
+  accounts: string[]
 }
 
 export interface CliptoEvent {
   at: number
-  what: 'joined' | 'in' | 'approved' | 'refused' | 'waits' | 'failed' | 'skipped' | 'normal' | 'ended'
+  what: 'joined' | 'sends' | 'in' | 'unsure' | 'approved' | 'refused' | 'waits' | 'checks' | 'failed' | 'skipped' | 'normal' | 'ended'
   campaign: string
   /** The campaign's own page, '' when the line is about none. */
   address: string
@@ -36,6 +53,8 @@ export interface CliptoEvent {
   platform?: string
   url?: string
   title?: string
+  /** When a link that waits for an account is tried again, in seconds. */
+  again?: number
 }
 
 /** One channel's switch and what became of its videos. */
@@ -47,6 +66,8 @@ export interface CliptoView {
   /** After it was turned off: what is still going out and in. */
   left: { posts: number; links: number }
   in: number
+  /** Like the status', for this channel's links alone. */
+  accounts: string[]
   /** Why this channel's switch can't go on, '' when it can. */
   cannot: string
   /** What it is doing, when it tries again (0: no time), and the campaign it is about. */
@@ -60,6 +81,7 @@ export interface CliptoCampaign {
   address: string
   platforms: string[]
   pool: boolean | null
+  site: CliptoSiteId
   /** Why the app can't do it, '' when nothing is known against it. */
   reason: string
 }
@@ -82,11 +104,16 @@ async function call<T>(path: string, method = 'GET', body?: unknown): Promise<T>
 
 export const clipto = {
   /** `wait`: seconds the desktop app may take to say which browsers there are,
-   *  right after the box opened. */
-  status: (wait = 0) => call<CliptoStatus>(`/clipto/status?wait=${wait}`),
+   *  right after the box opened. `browser`: as it would be with that one,
+   *  which is only picked so far. */
+  status: (wait = 0, browser: CliptoStatus['browser'] = '') =>
+    call<CliptoStatus>(`/clipto/status?wait=${wait}&browser=${browser}`),
   chooseBrowser: (browser: CliptoBrowser) => call<CliptoStatus>('/clipto/settings', 'PATCH', { browser }),
-  tryBrowser: () => call<{ problem: string }>('/clipto/try', 'POST'),
-  signIn: () => call<CliptoStatus>('/clipto/sign-in', 'POST'),
+  tryBrowser: (browser: CliptoStatus['browser'] = '') =>
+    call<{ problem: string }>('/clipto/try', 'POST', { browser: browser || null }),
+  /** Another browser than the app's becomes the app's once the person is signed in in it. */
+  signIn: (site: CliptoSiteId, browser: CliptoStatus['browser'] = '') =>
+    call<CliptoStatus>('/clipto/sign-in', 'POST', { site, browser: browser || null }),
   view: (watchId: number) => call<CliptoView>(`/watches/${watchId}/clipto`),
   /** `agreed` only from the box that says what it does by itself. */
   set: (watchId: number, change: { on?: boolean; without?: CliptoView['without']; agreed?: boolean }) =>
@@ -95,7 +122,7 @@ export const clipto = {
   forget: (watchId: number, campaign: string) =>
     call<CliptoView>(`/watches/${watchId}/clipto/forget`, 'POST', { campaign }),
   campaigns: (typed: string) =>
-    call<{ campaigns: CliptoCampaign[]; problem: string }>(`/clipto/campaigns?q=${encodeURIComponent(typed)}`),
+    call<{ campaigns: CliptoCampaign[]; problem: string; more: string }>(`/clipto/campaigns?q=${encodeURIComponent(typed)}`),
   pick: (campaign: string, watchId?: number) =>
     call<CliptoPicked>('/clipto/campaigns/add', 'POST', { campaign, watch_id: watchId ?? null })
 }
@@ -124,16 +151,32 @@ export function channelLink(text: string): { platform: 'youtube' | 'twitch' | 'k
   return { platform: host === 'youtube.com' ? 'youtube' : host === 'twitch.tv' ? 'twitch' : 'kick', channel: text.trim() }
 }
 
-const TOLD = 'clipto-signed-out-told'
+const TOLD: Record<CliptoSiteId, string> = { content_rewards: 'clipto-signed-out-told', vyro: 'clipto-signed-out-told-vyro' }
 
-/** One Windows notification each time the sign-in runs out, however often
- *  the engine says so and whichever page is open. */
-export function tellSignedOut(status: Pick<CliptoStatus, 'signed_out'>, say: (title: string, body: string) => void, text: string): void {
-  if (!status.signed_out) {
-    localStorage.removeItem(TOLD)
-    return
+/** One Windows notification each time a site's sign-in runs out, however
+ *  often the engine says so and whichever page is open. */
+export function tellSignedOut(status: Pick<CliptoStatus, 'sites'>, say: (title: string, body: string) => void, texts: Record<CliptoSiteId, string>): void {
+  for (const { id, state } of status.sites) {
+    if (state !== 'ended') localStorage.removeItem(TOLD[id])
+    else if (!localStorage.getItem(TOLD[id])) {
+      localStorage.setItem(TOLD[id], '1')
+      say('Clips Kitty', texts[id])
+    }
   }
-  if (localStorage.getItem(TOLD)) return
-  localStorage.setItem(TOLD, '1')
-  say('Clips Kitty', text)
+}
+
+const ACCOUNTS_TOLD = 'clipto-accounts-told'
+const TELL_AGAIN_MS = 7 * 86_400_000
+
+/** One Windows notification for each account that has to be linked on a site.
+ *  The engine says it again at every try, so what was told is kept for a week. */
+export function tellAccounts(accounts: string[], say: (title: string, body: string) => void, text: (account: string) => string, now = Date.now()): void {
+  const told = JSON.parse(localStorage.getItem(ACCOUNTS_TOLD) ?? '{}') as Record<string, number>
+  const fresh = accounts.filter((a) => !(now - told[a] < TELL_AGAIN_MS))
+  if (fresh.length === 0) return
+  for (const a of fresh) {
+    told[a] = now
+    say('Clips Kitty', text(a))
+  }
+  localStorage.setItem(ACCOUNTS_TOLD, JSON.stringify(told))
 }

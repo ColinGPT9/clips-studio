@@ -35,6 +35,10 @@ const answers: Record<string, (a: Record<string, unknown>) => unknown> = {
     slow = (a.registry_ms as number) ?? 0
     browser = make({ idleMs: a.idle_ms as number | undefined, settleMs: a.settle_ms as number | undefined, window: a.window as 'none' | 'minimised' | undefined })
   },
+  /** Less waiting for a page, without starting the browser again. */
+  patience: (a) => {
+    ;(browser as unknown as { deps: { settleMs?: number } }).deps.settleMs = (a.settle_ms as number) ?? undefined
+  },
   loaded: () => Object.keys(require.cache).some((name) => name.includes('playwright-core')),
   bridge: (a) => {
     made = 0

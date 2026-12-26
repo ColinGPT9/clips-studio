@@ -170,6 +170,24 @@ def add_clip_watch(env, **changes):
     return response.json()
 
 
+def test_a_channel_added_switched_off_is_left_alone_until_it_is_switched_on(env):
+    """"Add a campaign" adds its creator's channel this way: after Cancel in the
+    next box nothing of it may be clipped or posted."""
+    clip = NewSourceVideo("youtube", UC, "yt_new", "https://youtu.be/new", "New", START - 100)
+    env.feed.listings[UC] = [clip]
+    added = env.client.post("/automation/watches", json={"platform": "youtube", "channel": UC, "enabled": False}).json()
+    assert added["created"] and not added["enabled"]
+    env.later()
+    env.later()
+    assert env.items() == [] and env.jobs() == []
+    # One that is watched already stays as it is.
+    env.client.patch(f"/automation/watches/{added['id']}", json={"enabled": True})
+    again = env.client.post("/automation/watches", json={"platform": "youtube", "channel": UC, "enabled": False}).json()
+    assert not again["created"] and again["enabled"]
+    env.later()
+    assert [i["status"] for i in env.items()] == ["earlier"] and env.jobs() == []
+
+
 def test_a_viewer_clip_without_clips_left_keeps_no_place(env):
     """On "ask first", clips a person deleted instead of answering."""
     env.feed.listings["streamer"] = [viewer_clip(15000, f"Moment{i}") for i in range(4)]
@@ -1308,6 +1326,104 @@ def test_only_a_watched_videos_download_is_ever_deleted(env):
     finished_with_clips(env)
     env.later(5)
     assert other.exists()
+
+
+def a_project(env, **fields) -> str:
+    from kitty_editor import registry
+
+    made = registry.save(env.data_dir, {"id": registry.new_id(), "kind": "clip", "state": "ready", "media": [], **fields})
+    return made["id"]
+
+
+@pytest.mark.parametrize("how", ["video", "media", "spelled", "long", "undo", "layout", "building", "saved"])
+def test_the_download_stays_while_an_editor_project_uses_it(env, how):
+    """A clip's project can play the download itself, and one on the whole
+    video does where the drive has no hard links."""
+    import os
+
+    from kitty_editor import registry
+
+    env.client.patch("/automation", json={"delete_sources": True})
+    publishing_watch(env)
+    source = download(env)
+    own = str(env.data_dir / "base.mp4")
+    if how == "video":
+        project = a_project(env, clock="source", video_file=str(source))
+    elif how == "media":            # not made yet: it will be, from this file
+        project = a_project(env, kind="video", media=[str(source)])
+    elif how == "spelled":
+        folder = source.parent.name.upper() if os.name == "nt" else source.parent.name
+        project = a_project(env, video_file=f"{source.parent.as_posix()}/../{folder}/{source.name}")
+    elif how == "long":
+        if os.name != "nt":
+            pytest.skip("only Windows writes a path this way")
+        project = a_project(env, video_file="\\\\?\\" + str(source))
+    elif how == "undo":             # another layout since, and Ctrl+Z in the editor goes back
+        project = a_project(env, video_file=own, live={"applied": [{"before": {"video_file": str(source)},
+                                                                     "after": {"video_file": own}}]})
+    elif how == "layout":           # a new layout that goes in when the project is opened next
+        project = a_project(env, video_file=own)
+        pending = registry.folder(env.data_dir, project) / "layout" / "pending.json"
+        pending.parent.mkdir()
+        pending.write_text(json.dumps({"video": str(source), "lanes": []}), encoding="utf-8")
+    elif how == "building":
+        project = a_project(env, state="building", video_id="newnewnew01")
+    else:                           # only the saved project itself still names it
+        project = a_project(env, video_file=own)
+        folder = registry.folder(env.data_dir, project) / "p" / "Clip"
+        folder.mkdir(parents=True)
+        (folder / "project.concat").write_text(json.dumps(
+            {"concat-project": 1, "media": {"m1": {"path": str(source).replace("\\", "/")}}}), encoding="utf-8")
+        registry.update(env.data_dir, project, lambda m: m.update(project_dir=str(folder)))
+    finished_with_clips(env)
+    env.later(5)
+    env.later(60)
+    assert source.exists() and env.item("newnewnew01")["source_freed"] == 0
+    assert not any("Deleted the download" in e["text"] for e in env.watcher.activity()["events"])
+    registry.delete(env.data_dir, project)
+    env.later(60)
+    assert not source.exists() and env.item("newnewnew01")["source_freed"] == 1
+    assert any("Deleted the download" in e["text"] for e in env.watcher.activity()["events"])
+
+
+def test_a_project_with_its_own_link_to_the_video_does_not_keep_the_download(env):
+    """Where the drive has hard links the project keeps its video without the download."""
+    import os
+
+    from kitty_editor import registry
+
+    env.client.patch("/automation", json={"delete_sources": True})
+    publishing_watch(env)
+    source = download(env)
+    project = a_project(env, kind="video", media=[str(source)])
+    own = registry.folder(env.data_dir, project) / "media" / "Friday stream.mp4"
+    own.parent.mkdir()
+    try:
+        os.link(source, own)
+    except OSError:
+        pytest.skip("this drive has no hard links")
+    registry.update(env.data_dir, project, lambda m: m.update(video_file=str(own)))
+    a_project(env, video_file=str(source.with_name("somethingelse.mp4")))
+    finished_with_clips(env)
+    env.later(5)
+    assert not source.exists() and own.read_bytes() == b"several gigabytes"
+
+
+def test_the_projects_are_read_only_when_a_download_is_about_to_go(env, monkeypatch):
+    from kitty_editor import registry
+
+    reads, real = [], registry.list_all
+    monkeypatch.setattr(registry, "list_all", lambda data_dir: reads.append(1) or real(data_dir))
+    env.client.patch("/automation", json={"delete_sources": True})
+    publishing_watch(env)
+    download(env)
+    env.later(60)
+    assert not reads
+    finished_with_clips(env)
+    env.later(5)
+    assert len(reads) == 1
+    env.later(60)
+    assert len(reads) == 1
 
 
 def test_a_video_with_no_download_is_not_reported_as_deleted(env):

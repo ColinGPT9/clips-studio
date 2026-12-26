@@ -35,6 +35,10 @@ function closingWords(): Record<string, string> {
     model: t('The download of the AI model {title} is not finished.'),
     model_: t('The download of an AI model is not finished.'),
     speech_model_: t('The download of the speech-to-text model is not finished.'),
+    campaign_join: t('Joining the campaign “{title}” is not finished.'),
+    campaign_join_: t('Joining a campaign is not finished.'),
+    campaign_link: t('Putting the link of “{title}” into its campaign is not finished.'),
+    campaign_link_: t('Putting a link into its campaign is not finished.'),
     carries_on: t('Clips Kitty carries on with it the next time you open it.'),
     press_start: t('It goes back in the queue. The queue is stopped, so press Start queue to carry on.'),
     press_retry: t('It uses a paid voice, so it waits on the Queue page until you press Retry.'),
@@ -42,7 +46,9 @@ function closingWords(): Record<string, string> {
     check_account: t('It is not sent again by itself. Look at your account before you send it again: it may have arrived.'),
     make_again: t('Closing stops it, and you would have to start it again.'),
     models_page: t('Start it again from the Models page and it carries on where it stopped.'),
-    settings: t('Start it again in Settings, under Setup, and it carries on where it stopped.')
+    settings: t('Start it again in Settings, under Setup, and it carries on where it stopped.'),
+    joins_next: t('Clips Kitty looks at the campaign the next time you open it, and joins if that did not go through.'),
+    looks_next: t('The next time you open it, Clips Kitty checks on the site whether the link went in, and says so next to the link when it cannot be sure.')
   }
 }
 
