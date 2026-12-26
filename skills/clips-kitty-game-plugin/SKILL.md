@@ -102,16 +102,17 @@ py -3.11 -m clipskitty_sdk sheet "C:/Videos/match.mp4" --every 15 --out work/all
 
 Half an hour took 20 seconds on our PC and gives five pages. For a stream of hours take `--every 60`.
 
-**Look closely at each of the person's moments** in that recording, from 10 seconds before to 5 seconds after, first
+**Look closely at each of the person's moments** in that recording, from 10 seconds before to 10 seconds after, first
 the whole picture, then the part where something changes:
 
 ```powershell
-py -3.11 -m clipskitty_sdk sheet "C:/Videos/match.mp4" --from 90 --to 105 --every 1 --out work/m1
+py -3.11 -m clipskitty_sdk sheet "C:/Videos/match.mp4" --from 90 --to 110 --every 1 --out work/m1
 py -3.11 -m clipskitty_sdk sheet "C:/Videos/match.mp4" --from 90 --to 105 --every 0.5 --region "0,0,1,0.12" --wide 1500 --out work/m1-top
 ```
 
 **Write a list** for each moment: every number that changed, every banner, icon, bar or colour that
-came or went, whether it got loud. Keep what is on the list of every moment of one kind. Cross out
+came or went, whether it got loud, and what the game showed by itself right after it, such as a replay,
+a slow close-up or a player's card. Keep what is on the list of every moment of one kind. Cross out
 what the normal game shows too. Two kinds of moment, such as a goal and a save, may need two signs.
 
 **Try the cheapest first:**
@@ -121,7 +122,8 @@ what the normal game shows too. Two kinds of moment, such as a goal and a save, 
 3. A change of the whole picture: dark, bright, a cut.
 4. Loudness. Good for lifting a moment the picture has shown, rarely enough alone.
 5. Words that are said. Clips Kitty writes them down once the person has added the recording there:
-   "Words need a transcript" in the reference below says where the file is. Install no speech program.
+   "Words need a transcript" in the reference below says where the file is, and why a phrase heard once
+   is no sign. Install no speech program.
 6. The person's own AI model looking at a picture. Slow: only to check a few moments.
 
 [references/signs-by-game.md](references/signs-by-game.md) says where to start for each kind of game,
@@ -190,7 +192,10 @@ time, and give your own FFmpeg commands `-nostdin -y`, or they can wait forever 
 6. **Try it where nothing is.** For a colour, a bar or an icon, move the box to three or four other places in the
    same recording, clear of the real one, and run it. It must find nothing there. Run it on
    a video of another game too, if there is one.
-7. Then the next kind of moment, one at a time.
+7. Then the next kind of moment, one at a time. Keep a list: each kind the person named, the sign that finds
+   it, and what is missed when that sign isn't there. Where a kind hangs on words alone, look for a second sign on
+   the screen. What still can't be found belongs in `README.md` and in the note under a run
+   (`job.finish(notes=...)`), which Clips Kitty shows when the plugin found nothing.
 8. **The recording it was not made with.** Run it once, change nothing, look at every clip and
    compare with the person's moments in it. This is the real result. Say in how much of the video the sign could be read, and open five pictures where it couldn't: if
    you can read it there yourself, the reader is wrong, not the video. If you repair something because of this
@@ -207,7 +212,8 @@ In plain words, no code, with times as minute:second:
   the reason for each. Please look at them and tell me which you would not post."
 - Which recording it was made with, and what came out on the other one. If there was none, say that
   nobody knows yet how it does on the next video.
-- What it can't see, and what you only guessed because it is in no recording.
+- What it can't see, which kinds rest on a single example, and what you only guessed because it is in no recording.
+- **At most three questions**, the ones that change the plugin most.
 - **How to use it.** In Clips Kitty 3.0.0 or newer: **Marketplace › Browse**, at the bottom **For developers: install a
   pipeline you're writing**, pick the plugin's folder. Then add a video, turn on **Gaming / Reaction**
   and choose the plugin under **Gaming detector**. (A plugin that isn't for a game: turn on

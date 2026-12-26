@@ -121,7 +121,7 @@ counters.read(job, layouts, fps=2, progress=(0.0, 0.8))     # a Board; layouts i
 board.found, board.layout, board.why, board.until, board.changes, board.games, board.seen
 board.runs(name, gap)                                       # changes close together: start, end, count, hidden, times; name can be ("blue", "red"), both teams' kills in one fight
 board.apart(a, b)                                           # seconds of the game between two times, with what was cut out between them
-board.value(name, t)                                        # what a number stood at, or None
+board.value(name, t)                                        # what a number stood at when it was last read, or None
 board.clock(t)                                              # the game's clock in seconds, or None
 
 text.said(job, words)                                       # each time a word is said: (start, end, word)

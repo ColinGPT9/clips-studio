@@ -41,7 +41,8 @@ frame is from it with `signals.difference`. Something that moves behind the sign
 - A stream's own screens, such as "starting soon" and "next up": big and colourful, like a banner.
 - Cuts. A number that jumps at a cut is no event.
 - A panel, chat, webcam or alert that covers the sign for a few seconds, or a panel that pushes it aside.
-- Replays and kill cams: the same moment twice.
+- Replays and kill cams: the same moment twice. Leave them out, but in some games they point at a great
+  moment: see the next part.
 - Watching a team mate or another player after you are out: their numbers, not yours.
 - The player's display moves: another character, another screen size, a webcam in front of it. Then the box shows
   the game's world, and grass can pass for a green bar.
@@ -63,8 +64,12 @@ MOBAs, arena and hero shooters, round shooters, fighting games, football, hockey
   up by one and stayed", or look for the goal's banner.
 - **Fools it:** fights the person has no part in (ask that their own numbers change too); a score table that
   opens over it; a new round or half that sets the number back; a replay.
+- **What the game praises by itself.** Right after a great play many sports games, and broadcasts, show a replay, a
+  slow close-up or a player's card: a sign that needs no words. Count the play before it, and leave the replay out of
+  the clip. Timeouts, fouls and breaks bring the same pictures, so ask for more, such as points a few seconds before,
+  and look at a few that have none. The score is often gone meanwhile: `board.clock(t)` is `None` then.
 - **In basketball** points come every few seconds, so a score alone picks nothing. Look for a lead that
-  changes near the end, or loudness on top.
+  changes near the end, for what the game praises, or for loudness on top.
 
 ## A number without a clock
 
@@ -163,6 +168,9 @@ Clips Kitty hands a plugin what was said when `clipskitty.yaml` has `transcript`
 
 **Words don't tell a mood.** People complain with the same words they joke with. Count how many of the places a
 word finds this person would post. Unless it is more than half, leave that kind out or score it lowest, and say so.
+
+**A phrase heard once is an example, no sign.** It may not name an event alone: praise such as "what a sniper" is no
+kill. Ask for something on the screen too, or let the reason say only what was said.
 
 Don't install a speech program instead of Clips Kitty's file. It writes some words differently, and your
 plugin gets Clips Kitty's. Without the file you can't measure words, so say that they are untested.

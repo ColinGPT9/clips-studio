@@ -208,7 +208,7 @@ class Board:
     def value(self, name: str, t: float) -> int | None:
         """What `name` stood at `t` seconds, or None outside the games and
         before it was first read. At the time of a change that is the new
-        value already. While it is covered, what it was before. A name that is in none of the layouts is a ValueError."""
+        value already. While it is covered or can't be read, what it was before. A name that is in none of the layouts is a ValueError."""
         self._check(name)
         game = self._game(t)
         if game is None:

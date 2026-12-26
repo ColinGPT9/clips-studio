@@ -287,7 +287,7 @@ It reads the numbers a game shows beside its clock (kills, goals, laps) and tell
 | `board.changes` | Every time a number went up, in order: `Change(t, name, before, after, hidden)`. `hidden` means nobody saw when: the score was covered, or the video was cut there, and `t` is when it was seen again. |
 | `board.runs(name, gap)` | The changes of one number joined where they are no more than `gap` seconds apart, never across two games: `Run(start, end, count, hidden, times)`. `count` is how much the number went up. `times` has one time for each point, so `(30.0, 30.0)` is +2 at once. Seconds of the game that were cut out of the video count too. Several names are joined as one number: `board.runs(("blue", "red"), gap=13)` for a fight in which both teams' kills count. |
 | `board.apart(a, b)` | How many seconds of the game lie between two times of the video: what was cut out between them counts too. Two things you compare yourself belong together only when this is small, whatever `b - a` is. |
-| `board.value(name, t)`, `board.clock(t)` | What a number stood at, and the game's clock in seconds, at `t` seconds of the video; `None` when it isn't known |
+| `board.value(name, t)`, `board.clock(t)` | What a number stood at, and the game's clock in seconds, at `t` seconds of the video; `None` when it isn't known. While a number is covered or can't be read, `value` is the last one that was read. |
 | `board.games`, `board.seen`, `board.until` | `(start, end)` of each game and of each stretch the clock was in view, and how far into the video it read |
 
 A name that is in none of your layouts is a `ValueError`, so a typing mistake doesn't look like a quiet game.
