@@ -1055,7 +1055,7 @@ def _render(fmt: dict, dst: Path) -> None:
             # rescale when it appends this.
             "-video_track_timescale", str(fmt.get("timescale") or 30000),
             "-shortest", "-movflags", "+faststart", str(tmp_mp4),
-        ], capture_output=True, text=True)
+        ], capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r.returncode != 0 or not tmp_mp4.exists():
             raise RuntimeError(f"outro encode failed: {r.stderr.strip()[-400:]}")
         tmp_mp4.replace(dst)
@@ -1462,7 +1462,7 @@ def finish(src: Path, dst: Path, config: dict) -> bool:
         # first frame back behind the edit list.
         r = subprocess.run([_ffmpeg(), "-y", "-v", "error", "-i", str(src),
                             "-c", "copy", *final_movflags(), str(dst)],
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r.returncode == 0 and dst.exists() and dst.stat().st_size > 0:
             discard(src)
             return False
