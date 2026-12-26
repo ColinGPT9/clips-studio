@@ -1785,14 +1785,15 @@ it holds.
   `GET /clipto/callback` is where that window comes back.
 - `GET /clipto/campaigns?q=`: open campaigns by name or link, the person's own creators first:
   `{campaigns: [{uuid, address, name, brand, platforms, pool, reason, site}], problem, more}`.
-  `more` is a sentence for an empty answer: Vyro's aren't in it before the person is signed in there.
+  `more` is a sentence for an empty answer: a site's campaigns aren't in it before the person is signed in there.
 - `POST /clipto/campaigns/add` `{campaign, watch_id?}`: keeps a campaign for its creator's channel.
   Answers `{watch_id, name}`, or `{channel, name}` when that channel isn't watched yet; `channel` is
   `null` when the campaign's page names none. Add the channel, then ask again with its id.
 - `GET /watches/{id}/clipto`: `{on, without, links, left, in, accounts, cannot, doing, happened}`. `doing` is
   `{text, at}`, with `campaign` and `address` when it waits because of one campaign's page. A line of
-  `happened` is `joined`, `in`, `waits` (not in yet, and why), `approved`, `refused`, `failed`, `skipped`,
-  `normal` or `ended`.
+  `happened` is `joined`, `sends` (the link is going in), `in`, `waits` (not in yet, and why), `checks` (it was
+  cut off, and the site is asked), `unsure` (nobody can say, and where to look), `approved`, `refused`, `failed`,
+  `skipped`, `normal` or `ended`.
 - `PUT /watches/{id}/clipto` `{on?, without?, agreed?}`: `without` is `nothing` or `normal`, for a
   video without a campaign. Turning it on needs `agreed: true`, the person's one OK. It
   also switches that channel and automation on, so other channels whose `enabled` is true start too.

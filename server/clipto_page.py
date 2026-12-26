@@ -38,6 +38,7 @@ NO_FOLDER = "Clipto Mining works with channels, not with folders."
 SIGN_IN_FIRST = "Sign in to Content Rewards or Vyro first."
 SIGN_IN_VYRO = "Sign in to Vyro first, under Clipto Mining on a channel."
 VYRO_TOO = "Vyro's show once you're signed in there."
+CR_TOO = "Content Rewards' show once you're signed in there."
 WAITS = "Links for Content Rewards wait until then."
 UNSURE = "Clips Kitty can't tell whether you're signed in. If Vyro still asks you something, answer it, then close the window."
 CANT_REACH = "Can't reach Content Rewards. Try again in a moment."
@@ -329,7 +330,8 @@ class Page:
                     "left": clipto_links.left(d, watch["id"]) if watch["clipto_stopping"] else {"posts": 0, "links": 0},
                     "in": d.conn.execute(
                         "SELECT COUNT(*) FROM campaign_submissions s JOIN watch_items i ON i.video_id = s.video_id "
-                        "AND i.clipto_campaign_id = s.campaign_id WHERE i.watch_id = ? AND s.status IN (?, ?, ?)",
+                        "AND i.clipto_campaign_id = s.campaign_id WHERE i.watch_id = ? AND s.status IN (?, ?, ?) "
+                        "AND NOT (s.status = 'awaiting_confirmation' AND s.status_reason != '')",      # nobody can say yet
                         (watch["id"], *_IN)).fetchone()[0],
                     "accounts": self._accounts(d, watch["id"]),
                     "cannot": self.cannot(d, watch), "doing": self.doing(d, watch), "happened": self.happened(d, watch["id"])}
@@ -367,20 +369,24 @@ class Page:
                                 "ON i.video_id = s.video_id AND i.clipto_campaign_id = s.campaign_id "
                                 "WHERE i.watch_id = ? AND (s.status IN (?, ?, ?, 'failed') "
                                 "OR (s.status = 'ready' AND s.status_reason != '') "
-                                "OR (s.status = 'sending' AND (s.sending_started_at < ? OR s.sending_started_at < ?)))",
-                                (watch_id, *_IN, self._started, self._clock() - clipto_links.CUT_OFF_S)):
+                                "OR (s.status = 'sending' AND s.sending_started_at IS NOT NULL))", (watch_id, *_IN)):
             address = sites.campaign_address(s["site_id"])
             post = {"platform": s["platform"], "url": s["post_url"], "title": s["title"]}
-            if s["status"] == "sending":        # the app closed, or nobody saw how it ended
-                add(float(s["sending_started_at"] or 0), "checks", s["name"], address, **post)
+            if s["status"] == "sending":
+                began = float(s["sending_started_at"])
+                lost = began < max(self._started, self._clock() - clipto_links.CUT_OFF_S)       # the app closed, or nobody saw how it ended
+                add(began, "checks" if lost else "sends", s["name"], address, **post)
                 continue
             if s["status"] in ("failed", "ready"):
                 # "ready": it is tried again, and the person may be able to help in time.
                 add(_at(s["updated_at"]), "failed" if s["status"] == "failed" else "waits", s["name"], address,
                     s["status_reason"], **post)
                 continue
-            add(_at(s["sent_at"]) or _at(s["updated_at"]), "in", s["name"], address,
-                s["status_reason"] if s["status"] == "awaiting_confirmation" else "", **post)
+            if s["status"] == "awaiting_confirmation" and s["status_reason"]:
+                # It was pressed and nobody can say whether it went in. The person can look.
+                add(_at(s["sent_at"]) or _at(s["updated_at"]), "unsure", s["name"], address, s["status_reason"], **post)
+                continue
+            add(_at(s["sent_at"]) or _at(s["updated_at"]), "in", s["name"], address, **post)
             if s["status"] == "confirmed":
                 add(_at(s["confirmed_at"]) or _at(s["updated_at"]), "approved", s["name"], address, **post)
             elif s["status"] == "rejected":
@@ -440,8 +446,9 @@ class Page:
             no_vyro = one["site"] == sites.VYRO and signin.get("vyro") != "ok"
             one["reason"] = SIGN_IN_VYRO if no_vyro else rules.REASONS.get(one["reason"], "")
         site = sites.CONTENT_REWARDS if sites.CONTENT_REWARDS in sites.used(signin) else sites.VYRO
+        missing = CR_TOO if site == sites.VYRO else "" if sites.VYRO in sites.used(signin) else VYRO_TOO
         return {"campaigns": found, "problem": sites.about(site, CANT_REACH) if trouble != "complete" and not found else "",
-                "more": "" if found or sites.VYRO in sites.used(signin) else VYRO_TOO}
+                "more": "" if found else missing}
 
     def _fresh(self, d: StateDB, only: tuple) -> str:
         """Bring these lists up to now. After trouble with a site only what is

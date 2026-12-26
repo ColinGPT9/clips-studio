@@ -45,7 +45,7 @@ export interface CliptoStatus {
 
 export interface CliptoEvent {
   at: number
-  what: 'joined' | 'in' | 'approved' | 'refused' | 'waits' | 'checks' | 'failed' | 'skipped' | 'normal' | 'ended'
+  what: 'joined' | 'sends' | 'in' | 'unsure' | 'approved' | 'refused' | 'waits' | 'checks' | 'failed' | 'skipped' | 'normal' | 'ended'
   campaign: string
   /** The campaign's own page, '' when the line is about none. */
   address: string

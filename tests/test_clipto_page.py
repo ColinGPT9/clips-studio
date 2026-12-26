@@ -629,7 +629,8 @@ def test_the_list_of_what_happened(world):
     d.insert_watch_item("v4", watch_id=watch, title="Fourth", clipto_state="ended", clipto_note="The campaign ended.")
     for i, (status, more) in enumerate((("awaiting_confirmation", {}), ("confirmed", {}), ("rejected", {"confirmation_note": "Too dark"}),
                                         ("failed", {"status_reason": "Content Rewards refused this link"}), ("waiting_url", {}),
-                                        ("ready", {"status_reason": "Link your TikTok account on Content Rewards"}), ("ready", {}))):
+                                        ("ready", {"status_reason": "Link your TikTok account on Content Rewards"}), ("ready", {}),
+                                        ("awaiting_confirmation", {"status_reason": "Check Vyro: it may have gone in"}))):
         row = d.insert_submission(campaign_id=c, video_id="v1", start_s=i, end_s=i + 1, platform="youtube", method="content_rewards")
         d.set_submission(row[0] if isinstance(row, tuple) else row, status=status, post_url=f"https://youtu.be/{i}", **more)
     said = world.ask("GET", f"/watches/{watch}/clipto")
@@ -637,7 +638,7 @@ def test_the_list_of_what_happened(world):
     got = [(e["what"], e["detail"]) for e in said["happened"]]
     for one in (("joined", ""), ("skipped", "You have to apply for this campaign."), ("normal", "No open campaign for this creator."), ("in", ""), ("approved", ""),
                 ("refused", "Too dark"), ("failed", "Content Rewards refused this link"),
-                ("waits", "Link your TikTok account on Content Rewards")):
+                ("waits", "Link your TikTok account on Content Rewards"), ("unsure", "Check Vyro: it may have gone in")):
         assert one in got
     assert sum(what == "waits" for what, _ in got) == 1      # one that is just on its way says nothing
     assert sum(what == "in" for what, _ in got) == 3

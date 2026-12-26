@@ -1107,7 +1107,10 @@ def test_a_vyro_campaign_is_added_by_its_link_or_its_name(page):
     assert (shown["site"], shown["reason"]) == ("vyro", "Sign in to Vyro first, under Clipto Mining on a channel.")
     assert page.ask("POST", "/clipto/campaigns/add", {"campaign": address}, 409)["detail"] == "Sign in to Vyro first, under Clipto Mining on a channel."
     page.db.set_clipto_signin("vyro", "ok")
-    assert page.ask("GET", "/clipto/campaigns?q=nobody")["more"] == ""
+    # Signed in to Vyro alone, it is Content Rewards' lists that aren't read.
+    for api, more in (("ok", ""), ("", "Content Rewards' show once you're signed in there.")):
+        page.db.set_clipto_signin("api", api)
+        assert page.ask("GET", "/clipto/campaigns?q=nobody")["more"] == more
     [shown] = page.ask("GET", "/clipto/campaigns?q=night")["campaigns"]
     assert (shown["name"], shown["site"], shown["reason"]) == ("Moonpetal Night Clips", "vyro", "")
     assert page.ask("POST", "/clipto/campaigns/add", {"campaign": shown["address"]})["watch_id"] == watch
@@ -1157,7 +1160,7 @@ def test_a_link_cut_off_by_closing_is_said_to_be_checked_from_the_start_on(rig, 
         page = Page(None, tmp_path, bridge=None, look=None, broadcaster=None, port=8765, clock=lambda: rig.now, started=started)
         return [(e["what"], e["at"], e["url"]) for e in page.happened(rig.db, 1) if e["what"] not in ("joined", "in")]
 
-    assert shown(pressed - 60) == []                    # while it is going in, nothing is wrong
+    assert shown(pressed - 60) == [("sends", pressed, url)]         # while it is going in, nothing is wrong
     assert shown(pressed + 60) == [("checks", pressed, url)]        # the next start
     rig.now += 400
     assert shown(pressed - 60) == [("checks", pressed, url)]        # and one whose end nobody saw
@@ -1168,6 +1171,9 @@ def test_a_link_cut_off_by_closing_is_said_to_be_checked_from_the_start_on(rig, 
 def test_the_list_has_words_for_a_link_that_is_checked():
     source = (Path(__file__).resolve().parent.parent / "ui/src/renderer/src/components/watch/CliptoMining.tsx").read_text(encoding="utf-8")
     assert "case 'checks':" in source and "t('Checking whether the link went in')" in source
+    assert "case 'sends':" in source and "t('Putting the link in…')" in source
+    # Not in the colour of one that went in, and not behind "Link in".
+    assert "case 'unsure':\n      return { text: t(e.detail), tone: 'text-warn' }" in source.replace("\r\n", "\n")
 
 
 # ---- closing the app in the middle --------------------------------------------------------------------------------------

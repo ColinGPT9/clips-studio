@@ -30,12 +30,6 @@ There are two ways in.
 
 1. Pick what happens to a video when there is no campaign. **Do nothing** makes
    no clips of it. **Post normally** clips and posts it like any other video.
-   That goes for clips that are ready when their campaign ends, too: they go out
-   without the campaign's words and links, only the small "Ad" text stays on them.
-   When some clips of a video went out for the campaign already, the rest of that
-   video's clips stay in your Library.
-   Posts that were already planned by then go out as they are, "#ad" and hashtags
-   included, but their links don't go in any more.
 2. Pick Chrome or Edge.
 3. Press **Sign in** beside a site. Sign in in the window that opens and close it.
    Content Rewards also asks whether Clips Kitty may connect: choose **Read and
@@ -63,6 +57,16 @@ After that it does everything by itself.
 5. As soon as a post is out, its link goes in. Many campaigns want that within
    30 minutes.
 
+When a campaign ends while clips still wait to go out, your choice for "no campaign"
+counts for them too:
+
+- **Do nothing** takes their posts off the schedule. The clips stay in your Library.
+- **Post normally** lets posts that are planned go out as they are, "#ad" and hashtags
+  included, but their links don't go in any more. Clips without a post yet go out
+  without the campaign's words and links, only the small "Ad" text stays on them.
+  When some clips of a video went out for the campaign already, the rest of that
+  video's clips stay in your Library.
+
 The list under the switch shows what happened: joined, link in, approved or
 refused, and why a video was skipped. A new video that was skipped because there
 was no campaign is looked at once more within the hour, in case one opened just
@@ -71,7 +75,9 @@ by itself. When a link waits for you, the title says **On · needs you**, and Wi
 on Content Rewards, fix that within half an hour of the post, or the link is lost.
 On Vyro you have two days. **Checking whether the link went in** shows after the
 app was closed while a link was going in: Clips Kitty looks on the site first and
-never puts it in twice.
+never puts it in twice. **Check Vyro: it may have gone in** means the site gave no
+clear answer. Look at your links there. Clips Kitty doesn't press again, and the
+line changes by itself once the link shows in your list.
 
 ## The campaign's rules are yours
 

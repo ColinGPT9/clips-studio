@@ -88,8 +88,12 @@ function eventText(e: CliptoEvent): { text: string; tone: string } {
   switch (e.what) {
     case 'joined':
       return { text: t('Joined'), tone: 'text-accent' }
+    case 'sends':
+      return { text: t('Putting the link in…'), tone: 'text-muted' }
     case 'in':
-      return { text: t('Link in') + why, tone: 'text-accent' }
+      return { text: t('Link in'), tone: 'text-accent' }
+    case 'unsure':
+      return { text: t(e.detail), tone: 'text-warn' }
     case 'approved':
       return { text: t('Approved'), tone: 'text-success' }
     case 'refused':
