@@ -21,6 +21,12 @@ export interface ProjectForPlace {
 
 const EDITOR = 'the Editor page (Clips Kitty Editor)'
 
+/** Whether `where` (editorWhere's words) says a video is open in the editor:
+ *  AI Chat can change it then. */
+export function videoOpen(where: string): boolean {
+  return where.startsWith(`${EDITOR}, with clip `) || where.startsWith(`${EDITOR}, editing `)
+}
+
 /** Names are cut to 80 characters, as the Clips page does. */
 function named(name: string): string {
   const n = (name || '').replace(/\s+/g, ' ').trim().slice(0, 80)

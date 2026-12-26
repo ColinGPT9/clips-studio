@@ -18,7 +18,9 @@ One tool is the app's own: cut_out (CUT_TOOL), a stretch in seconds. The app
 makes the editor's clips_split and clips_remove calls for it (Edits.cut_out):
 a small model that split and removed by itself took out the wrong part about
 one time in three. Its times always mean the video as it was when the person
-asked, and it is made whole or not at all.
+asked, and it is made whole or not at all. While the video has a title there
+are two more, title_change and title_remove (kitty_editor/chat_titles.py), made
+with the editor's edit_apply and clips_remove, one undo step each.
 
 The Relay listens on 127.0.0.1 with a token made for one message and given
 only to that one process, takes one connection and answers four calls. So
@@ -47,7 +49,7 @@ import threading
 import time
 from pathlib import Path
 
-from kitty_editor import automation, chat_captions, live, ops, registry
+from kitty_editor import automation, chat_captions, chat_titles, live, ops, registry
 from kitty_editor import doc as docs
 from kitty_editor.sections import MAIN_ROLES, ROLE, VOICE_ROLES
 
@@ -55,6 +57,7 @@ from kitty_editor.sections import MAIN_ROLES, ROLE, VOICE_ROLES
 # the editor no longer has is simply not offered; CUT needs SPLIT and REMOVE.
 SPLIT, REMOVE, SPEED, UPDATE, UNDO = "clips_split", "clips_remove", "clip_speed", "clip_update", "edit_undo"
 TITLE = "title_add"
+CHANGE, TAKE_OFF, APPLY = chat_titles.CHANGE, chat_titles.TAKE_OFF, "edit_apply"
 CUT = "cut_out"
 NAMES = (CUT, UPDATE, SPEED, TITLE)
 # The settings of clip_update it offers. The editor stores an effect name that
@@ -147,13 +150,15 @@ NOT_SOUND = ("AI Chat can't change that setting, only the volume and the sound o
 NOT_VOLUME = "The volume can be from 0 to 400%."
 NOT_SPEED = "The speed can be from 0.0625x to 16x."
 SAME = "Nothing to change: it is already so."
+TITLE_DONE = "Nothing to change: that is done already."
+TITLE_SAME = "Nothing to change: the title is like that already."
 PIECE_GONE = "Nothing to change: that piece is cut out."
 NO_PICTURE = "There is no video on this timeline to cut."
 UNREAD = "The change went in, but the editor didn't say how the project looks now. Look at it before you ask again."
 # What a step says in the chat instead of the tool's own data.
 SAID = "The change is in the editor."
 SAID_BY = {CUT: "The stretch was cut out.", SPEED: "The speed was changed.",
-           TITLE: "The title was added."}
+           TITLE: "The title was added.", CHANGE: "The title was changed.", TAKE_OFF: "The title was removed."}
 SAID_UNDO = "It was taken back in the editor."
 
 # What the model is told while the tools are offered (tuned on gemma4:e4b).
@@ -167,8 +172,13 @@ LINE_SPLIT = ('Only splitting the video ("split it at 10") can\'t be done from h
 LINE_ASK = ('If they don\'t say what to change ("make it better"), ask one short question and change nothing.')
 LINE_NO_SPEED = ("Changing this video's speed{sound} can't be done from here: it has too many pieces. They can do it by hand "
                  "in the editor. If they ask for that, tell them so in one sentence and change nothing.")
-NOT_CUT = ("The cut or speed change wasn't made: the video has {what} that would no longer fit the picture, but you can "
-           "do it by hand in the editor.")
+NOT_CUT = "Nothing was cut: the video has {what} that would no longer fit the picture. {how}"
+NOT_SPED = "The speed wasn't changed: the video has {what} that would no longer fit the picture. {how}"
+# How to get on: with nothing but titles in the way, and with anything else.
+TITLE_FIRST = 'Say "{ask}", or cut first and add titles after.'
+TITLE_SLOWS = 'Say "{ask}", or change the speed first and add titles after.'
+BY_HAND = "You can do it by hand in the editor."
+HOOK_TOO_LONG = "The title at the start would then last longer than the video. Make the title shorter or remove it first."
 PAST_END = "The video ends at {end:g} s, so a title can't start at {start:g} s."
 NO_WORDS = "The title has no words. Send them as style.content."
 NO_WORDS_PLAIN = "The title had no words, so it wasn't added."
@@ -333,7 +343,9 @@ class Window:
         self.bridge, self.data_dir, self.project_id, self.memory = bridge, data_dir, project_id, memory
         self.path = live.project_dir(data_dir, project_id)
         self.roots = live.roots_of(data_dir, project_id)
-        self.languages = frozenset((registry.load(data_dir, project_id) or {}).get("languages") or ())
+        manifest = registry.load(data_dir, project_id) or {}
+        self.languages = frozenset(manifest.get("languages") or ())
+        self.of_clip = manifest.get("kind", "clip") == "clip"
         self.trail: list[str] = []
         self.undone = False
         self.changed_by_hand = False
@@ -360,6 +372,10 @@ class Window:
         self.bends: list[tuple[float, float, float]] = []
         self.root: dict[str, str] = {}          # a piece a cut made -> the one the model knows
         self.uncut: tuple | None = None         # how this reply stood before its first cut
+        self.title_asks: set[str] = set()       # the settings of titles this reply changed
+        self.title_done: set[tuple[str, str]] = set()   # (title, setting) it changed
+        self.titles_same: list[str] = []        # the words of a title that was as asked already
+        self.titling: frozenset = frozenset()   # the titles the app is changing right now
 
     def _read(self):
         snap = self.bridge.read(self.project_id, self.path)
@@ -426,6 +442,8 @@ class Window:
         """What a step of ours did, for `lines`."""
         op = command["op"]
         self.landed_ops.append((command, created))
+        if self.titling:
+            return
         if op == "setClipSpeed":
             old, new = ({c["id"]: c for c in main_pieces(v)}.get(command["clipId"]) for v in (was, self.view))
             if old and new and old["duration"] > 0:
@@ -612,13 +630,19 @@ class Window:
                 say(SOUND_OF, what=_named(others, self.view, self.languages))
         texts = {c["id"]: c for c in _tab(self.view)["clips"]}
         old = {c["id"] for c in _tab(self.first)["clips"]}
-        for command in (c for c in ops_done if c["op"] == "addTextClip"):
+        for command, created in (x for x in self.landed_ops if x[0]["op"] == "addTextClip"):
             words = str((command.get("style") or {}).get("content") or "")
-            clip = next((c for i, c in texts.items() if i not in old and c["kind"] == "text"
-                         and (c.get("text") or {}).get("content") == words), None)
+            clip = texts.get(created) or next((c for i, c in texts.items() if i not in old and c["kind"] == "text"
+                                               and (c.get("text") or {}).get("content") == words), None)
             if clip is not None:
                 old.add(clip["id"])
-                say(TITLED, words=words, start=_n(clip["start"], 1), end=_n(_end(clip), 1))
+                say(TITLED, words=str(clip["text"]["content"]), start=_n(clip["start"], 1), end=_n(_end(clip), 1))
+        gone_or_new = set().union(*(chat_titles.ids_in(c) for c in ops_done if c["op"] in ("batch", "removeClips")))
+        for text, values in chat_titles.lines(self.titles(self.first), self.titles(), gone_or_new, self.title_asks):
+            say(text, **values)
+        for words in self.titles_same:
+            if not gone_or_new:
+                say(chat_titles.ALREADY, words=words)
         # What was already so, unless the same setting was changed elsewhere.
         for command in self.same_ops:
             patch = command.get("patch") or {}
@@ -663,6 +687,8 @@ class Window:
         except (ops.NotAllowed, ops.BadPath) as e:
             raise No(live.MESSAGES[e.code]) from None
         op, command = command["op"], dict(command)
+        if self.titling:
+            return self._title_command(command)
         if op not in OPS:
             raise No(live.MESSAGES["not_allowed"])
         if op == "updateClip":
@@ -695,11 +721,23 @@ class Window:
             self._cut(op, command, ours, pieces)
         return command
 
+    def _title_command(self, command: dict) -> dict:
+        """The app's own change to the titles it named, and nothing else."""
+        parts = command["commands"] if command["op"] == "batch" else [command]
+        fits = all(c["op"] in chat_titles.TITLE_OPS and (c["op"] != "updateClip" or set(c.get("patch") or {}) == {"text"})
+                   and chat_titles.ids_in(c) for c in parts)
+        if not fits or not chat_titles.ids_in(command) <= self.titling:
+            raise No(live.MESSAGES["not_allowed"])
+        return command
+
+    def titles(self, view: dict | None = None) -> list[dict]:
+        return chat_titles.titles(_tab(view or self.view))
+
     def _with_captions(self, command: dict) -> dict:
         """What is sent for `command`: with the captions the editor would
         leave behind (kitty_editor/chat_captions.py)."""
         op, tab = command["op"], _tab(self.view)
-        if op not in ("removeClips", "setClipSpeed"):
+        if op not in ("removeClips", "setClipSpeed") or self.titling:
             return command
         clips = chat_captions.exact(tab["clips"], self.raw)
         if op == "removeClips":
@@ -752,20 +790,26 @@ class Window:
             new_end -= sum(c["duration"] for c in ours)
         elif op == "setClipSpeed":
             new_end += sum(c["duration"] * ((c.get("speed") or 1.0) / command["speed"] - 1.0) for c in ours)
-        self._fits(new_end)
+        self._fits(new_end, op == "setClipSpeed")
         if op == "setClipSpeed" and chat_captions.bent(_tab(self.view)["clips"], ours[0]):
             raise No(BENT)
 
-    def _fits(self, new_end: float) -> None:
+    def _fits(self, new_end: float, speed: bool = False) -> None:
         """Whether everything but the pieces follows a cut or a speed change
         that makes the video end at `new_end`."""
         left = loose(self.view)
         if left:
-            raise No(NOT_CUT.format(what=_named(left, self.view, self.languages)))
+            titles = self.titles()
+            what, how = _named(left, self.view, self.languages), BY_HAND
+            if all(any(c["id"] == t["id"] for t in titles) for c in left):
+                what = "a title" if len(left) == 1 else "titles"
+                how = (TITLE_SLOWS if speed else TITLE_FIRST).format(
+                    ask="remove the title" if len(titles) == 1 else "remove all titles" if len(left) > 1
+                    else f"remove the {chat_titles.words_of(left[0])} title")
+            raise No((NOT_SPED if speed else NOT_CUT).format(what=what, how=how))
         if any(_hook_title(c) and not c.get(docs.HEARD) and not c.get("kittyLookLink") and _end(c) > new_end + 0.05
                for c in _tab(self.view)["clips"]):
-            raise No("The title at the start would then last longer than the video. Make the title shorter in the "
-                     "editor first.")
+            raise No(HOOK_TOO_LONG)
 
     # ---- undo
 
@@ -913,6 +957,17 @@ def went_in(command: dict, before: dict, after: dict) -> bool:
         words = (command.get("style") or {}).get("content")
         return any(i not in was and c["kind"] == "text" and (words is None or (c.get("text") or {}).get("content") == words)
                    for i, c in now.items())
+    if op == "batch":           # a change to titles
+        return all(went_in(c, before, after) for c in command.get("commands") or ())
+    if op == "moveClips":
+        return all(m["clipId"] in now and abs(now[m["clipId"]]["start"] - m["start"]) < 0.02 for m in command["moves"])
+    if op == "trimClip":
+        return one is not None and abs(one["duration"] - was[one["id"]]["duration"] - command["delta"]) < 0.02
+    if op == "setClipTransform":
+        return one is not None and abs(one["offsetY"] - command["offsetY"]) < 0.001
+    if op == "updateClip" and isinstance((command.get("patch") or {}).get("text"), dict):
+        text = command["patch"]["text"]
+        return one is not None and all((one.get("text") or {}).get(k) == text.get(k) for k in ("content", "color", "fontSize"))
     if op == "updateClip":
         patch = {k: v for k, v in (command.get("patch") or {}).items() if v is not None}
         plain = {k: v for k, v in patch.items() if isinstance(v, (bool, int, float))}
@@ -1049,6 +1104,7 @@ class Edits:
         self.names: frozenset = frozenset()
         self.tools: list[dict] = []
         self.facts = ""
+        self.aimed: list[str] | None = None     # the titles the message means, once the app knows (server/agent.py)
         self._session = None
         self._relay = Relay(window)
         try:
@@ -1088,8 +1144,13 @@ class Edits:
         for tool in tools:
             if tool["name"] == UPDATE:
                 only_sound(tool["inputSchema"])
-        # edit_undo is run by the app, never offered to the model.
-        self.tools, self.names = tools, frozenset([*names, *([UNDO] if UNDO in have else [])])
+        titles = self.window.titles() if REMOVE in have and APPLY in have else []
+        if titles:
+            tools += [copy.deepcopy(chat_titles.CHANGE_TOOL), copy.deepcopy(chat_titles.REMOVE_TOOL)]
+        # edit_undo is run by the app, never offered to the model. The two for
+        # titles are known without a title too: one may be added in this reply.
+        self.tools, self.names = tools, frozenset([
+            *names, *([UNDO] if UNDO in have else []), *([CHANGE, TAKE_OFF] if REMOVE in have and APPLY in have else [])])
         lines = ["The open video in the editor now, from timeline_read (times in seconds): " + told]
         if ids and len(ids) <= IDS_LIMIT:
             each = " and ".join(ids)
@@ -1101,7 +1162,9 @@ class Edits:
         if CUT in names:
             lines += [LINE_CUT, LINE_SPLIT]
         if TITLE in names:
-            lines.append(LINE_TITLE)
+            lines.append(LINE_TITLE.replace("A title:", "One more title:", 1) if titles else LINE_TITLE)
+        if titles:
+            lines.append(chat_titles.LINE_TITLES.format(titles=chat_titles.told(titles)))
         if many and ids:
             lines.append(LINE_NO_SPEED.format(sound="" if UPDATE in names else ", volume or sound"))
         lines.append(LINE_ASK)
@@ -1142,6 +1205,8 @@ class Edits:
                 return f"That was refused: {e}", {"said": f"That was refused: {e.plain}"}
         if name == CUT:
             return self.cut_out(given)
+        if name in (CHANGE, TAKE_OFF):
+            return self.change_title(name, given)
         try:
             # A piece the model knows from before a cut is every piece it is now.
             each = window.now_ids(given["clipId"]) if name in (UPDATE, SPEED) and "clipId" in given else [None]
@@ -1181,6 +1246,14 @@ class Edits:
         except No:
             return None
         return (a, min(b, whole), whole) if 0 <= a < min(b, whole) else None
+
+    def length(self) -> float:
+        """How long the video was when the person asked."""
+        return max((_end(c) for c in main_pieces(self.window.first)), default=0.0)
+
+    def of_clip(self) -> bool:
+        """Whether the project is a clip's (its button is Save, not Export)."""
+        return self.window.of_clip
 
     def moved(self) -> bool:
         """Whether this reply has cut the video or changed its speed: the times
@@ -1242,6 +1315,82 @@ class Edits:
         done = {"done": f"{_n(asked[0])} to {_n(asked[1])} s is cut out.", "times": CUT_TIMES}
         return json.dumps(done, separators=(",", ":"), ensure_ascii=False), {"said": SAID_BY[CUT]}
 
+    def titles(self) -> list[dict]:
+        """The titles the video has now ([] when they can't be changed from here)."""
+        return self.window.titles() if CHANGE in self.names else []
+
+    def animations(self) -> list[dict]:
+        """The animations on the open video: {"name", "words"}, its own words
+        when it shows any."""
+        out = []
+        for c in _tab(self.window.view)["clips"]:
+            if c.get("kittyAnimation"):
+                out.append({"name": str(c.get("name") or "").removeprefix("Animation: ") or "animation",
+                            "words": _animation_words(self.window.data_dir, c["kittyAnimation"])})
+        return out
+
+    def change_title(self, name: str, given: dict) -> tuple[str, dict]:
+        """The app's own tools for titles: `aimed` says which are meant, else
+        it is the only one there is, else the person is asked. One undo step."""
+        window = self.window
+
+        def no(text: str, stop: bool = False) -> tuple[str, dict]:
+            return f"That was refused: {text}", {"said": f"That was refused: {text}", **({"stop": True} if stop else {})}
+
+        there = window.titles()
+        if not there:
+            return no(chat_titles.NO_TITLE, stop=True)
+        meant = [c for c in there if c["id"] in (self.aimed or ())]
+        if not meant:
+            if len(there) > 1:
+                ask = chat_titles.WHICH_GOES if name == TAKE_OFF else chat_titles.WHICH_CHANGE
+                return no(ask.format(titles=chat_titles.named(there)), stop=True)
+            meant = there
+        asked: dict = {}
+        try:
+            if name == CHANGE:
+                asked = chat_titles.wishes(given)
+                other = str(given.get("title") or "").strip()
+                if not asked and other and not chat_titles.by_words(there, other):
+                    asked = {"words": other}        # "make it say HELLO" came as title HELLO
+                if not asked:
+                    return no(chat_titles.NOT_A_WISH)
+                # Once a reply for each setting: "2 seconds longer" and "bigger"
+                # were done again after the look back.
+                asked = {k: v for k, v in asked.items() if not all((c["id"], k) in window.title_done for c in meant)}
+                if not asked:
+                    return TITLE_DONE, {"said": TITLE_DONE}
+                tab = docs.showing(window.raw)
+                frame = ((window.raw.get("sequences") or {}).get(tab) or {}).get("frame") or {}
+                end = max((_end(c) for c in main_pieces(window.view)), default=max(_end(c) for c in meant))
+                parts = [x for c in meant for x in chat_titles.commands(
+                    c, ((window.raw["items"][c["id"]].get("content") or {}).get("title") or {}), asked, frame, end)]
+                if not parts:
+                    window.titles_same += [chat_titles.words_of(c) for c in meant]
+                    return TITLE_SAME, {"said": TITLE_SAME}
+        except chat_titles.CantChange as e:
+            return no(str(e))
+        window.titling = frozenset(c["id"] for c in meant)
+        window.title_asks |= set(asked)
+        try:
+            if name == TAKE_OFF:
+                self._session.tool(REMOVE, path=window.path, clipIds=[c["id"] for c in meant], ripple=False)
+            else:
+                self._session.tool(APPLY, path=window.path, command={"op": "batch", "commands": parts})
+        except automation.EditorError:
+            if not window.stopped and self._session.ended():
+                window.stopped = UNSURE
+            if window.stopped:
+                return window.stopped, {"said": window.stopped, "stop": True}
+            return no(window.plain or NOT_TAKEN)
+        finally:
+            window.titling = frozenset()
+        if window.landed:
+            return window.landed, {"said": window.landed, "stop": True}
+        window.ran.add(name)
+        window.title_done |= {(c["id"], k) for c in meant for k in asked}
+        return json.dumps({"done": SAID_BY[name]}), {"said": SAID_BY[name]}
+
     def steps(self) -> int:
         """How many times Ctrl+Z takes this reply back; 0 when it doesn't
         (nothing changed, or something else was changed after it)."""
@@ -1255,6 +1404,21 @@ class Edits:
     def close(self) -> None:
         self.window.remember()
         self._end()
+
+
+def _animation_words(data_dir, file: str) -> str:
+    """The words an animation shows, from the record beside its file."""
+    try:
+        from kitty_editor.animations import animations_dir
+        from video import hyperframes as hf
+
+        record = hf.read_record(animations_dir(data_dir), file) or {}
+        values = record.get("variables") or {}
+        shown = [v["id"] for v in (hf.known_variables(record.get("effect") or "") or ())
+                 if v.get("role") == "content" and v.get("type") == "string"]
+        return " ".join(" ".join(str(values.get(i) or "") for i in shown).split())[:60]
+    except Exception:
+        return ""
 
 
 def _plain(error: str, name: str) -> str:

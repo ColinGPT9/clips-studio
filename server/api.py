@@ -4068,7 +4068,7 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             if failed:
                 answer["animation_failed"] = failed
             if edits is not None and edits.steps() and any(
-                    s.get("tool") in edits.names for s in answer.get("steps") or ()):
+                    s.get("tool") in edits.names or s.get("tool") == "remove_animations" for s in answer.get("steps") or ()):
                 # The window says it, in its own language: Ctrl+Z, this often.
                 answer["edit_line"] = {"steps": edits.steps()}
             for step in answer.get("steps") or ():

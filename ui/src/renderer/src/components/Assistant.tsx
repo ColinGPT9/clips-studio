@@ -13,6 +13,7 @@ import {
   planAccounts,
   planLine,
   editLine,
+  EDIT_TOOLS,
   editSaid,
   planNames,
   plainReply,
@@ -43,6 +44,7 @@ import {
 } from '../lib/chatAttach'
 import { insertAtCursor } from '../lib/dictation'
 import { editorStore, openInEditor } from '../lib/editor'
+import { videoOpen } from '../lib/editorPlace'
 import { t } from '../lib/i18n'
 import { CHECKING, isChecking, pullPercent } from '../lib/modelPull'
 import { platformLabel } from '../lib/uploadpost'
@@ -107,6 +109,18 @@ export default function Assistant({
   const setSchedule = (value: ChatSchedule | null): void => updateChat({ schedule: value })
   const [input, setInput] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
+  const askRef = useRef<HTMLButtonElement>(null)
+  // The box is off while a message is answered, which takes the cursor out of
+  // it. It goes back for the next message, unless the person has put it
+  // somewhere else since: another field, the editor, another program.
+  const asked = useRef(false)
+  useEffect(() => {
+    if (busy || !asked.current) return
+    asked.current = false
+    const active = document.activeElement
+    const unchosen = !active || active === document.body || active === askRef.current
+    if (unchosen && document.hasFocus() && !editorStore().runtime.focused) inputRef.current?.focus()
+  }, [busy])
   // The microphone's plain line when it could not listen or hear (MicButton).
   const [micNote, setMicNote] = useState('')
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -369,6 +383,7 @@ export default function Assistant({
     if (!text && !video) return
     if (!options.remake && now.attached?.checking) return
     if (!options.remake) setInput('')
+    asked.current = true
     // The words so far, before this one is added.
     const prior = now.turns
     updateChat({
@@ -713,9 +728,9 @@ export default function Assistant({
                   {turn.notice}
                 </p>
               )}
-              {turn.steps && turn.steps.length > 0 && (
+              {turn.steps?.some((step) => !EDIT_TOOLS.has(step.tool)) && (
                 <ul className="mt-1 space-y-0.5">
-                  {turn.steps.map((step, j) => (
+                  {turn.steps.filter((step) => !EDIT_TOOLS.has(step.tool)).map((step, j) => (
                     <li key={j} className="text-xs text-muted font-mono">
                       {step.tool}
                     </li>
@@ -914,7 +929,7 @@ ${t('It stays on your PC. Nothing is uploaded.')}`}
         </button>
         <input
           ref={inputRef}
-          className="input flex-1 min-w-0"
+          className="input flex-1 min-w-0 placeholder:text-ellipsis"
           data-assistant-input
           aria-label={t('Message for AI Chat')}
           value={input}
@@ -924,7 +939,9 @@ ${t('It stays on your PC. Nothing is uploaded.')}`}
               ? t('Checking…')
               : attached
                 ? t('Say what to do with it, or press Send to clip it')
-                : t('Ask for something…')
+                : videoOpen(where)
+                  ? t('Ask for a change, like "cut the first 3 seconds"')
+                  : t('Ask for something…')
           }
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
@@ -933,6 +950,7 @@ ${t('It stays on your PC. Nothing is uploaded.')}`}
         />
         <MicButton disabled={busy || ready === null} onText={putDictated} onNote={setMicNote} />
         <button
+          ref={askRef}
           className="btn-accent !py-1"
           disabled={busy || unpicked || (!input.trim() && !attached) || Boolean(attached?.checking)}
           onClick={() => void send()}

@@ -85,6 +85,12 @@ class Screen(FakeEditor):
             self.remove(command["clipIds"], command["ripple"])
         elif command["op"] == "setClipSpeed":
             self.speed([command["clipId"]], command["speed"], command["ripple"])
+        elif command["op"] == "setClipTransform":
+            items[command["clipId"]].setdefault("picture", {})["offset_y"] = command["offsetY"]
+        elif command["op"] == "updateClip":
+            text, item = command["patch"]["text"], items[command["clipId"]]
+            item["content"]["title"] = {own: text[name] for name, own, default in docs.TITLE if text.get(name, default) != default}
+            item["name"] = text["content"]
 
     def apply(self, command, rev):
         how = self.next.pop(0) if self.next else ""
@@ -102,6 +108,7 @@ class Screen(FakeEditor):
         if op == "addTextClip":
             made = self.mint("c")
             items[made] = words("top", command["start"], command.get("duration") or 4, command["style"]["content"])
+            items[made]["content"]["title"].update({k: v for k, v in command["style"].items() if k == "color"})
         elif op == "splitClips":
             at, fresh = T(command["time"]), self.mint("k")
             for i in group:
@@ -270,16 +277,22 @@ def test_a_program_that_does_not_start_costs_only_the_tools(desk, monkeypatch):
     assert desk()[0] is None
 
 
-@pytest.mark.parametrize(("item", "what"), [
-    (words("top", 12, 3), "a title or text"), (words("top", 0, 20), "a title or text"),
-    (picture("top", 4, 3, kittyAnimation={"file": "x"}), "an animation"),
-    (picture("top", 4, 3, kittyVoice={"id": "v"}), "a voice-over")])
-def test_what_a_cut_would_leave_behind_is_named_and_nothing_is_cut(desk, item, what):
-    """Told by the app: gemma4:e4b left out what was in the way."""
+BY_HAND = "You can do it by hand in the editor."
+
+
+@pytest.mark.parametrize(("item", "what", "how"), [
+    (words("top", 12, 3), "a title", 'Say "remove the title", or {first} first and add titles after.'),
+    (words("top", 0, 20), "a title", 'Say "remove the title", or {first} first and add titles after.'),
+    (picture("top", 4, 3, kittyAnimation={"file": "x"}), "an animation", BY_HAND),
+    (picture("top", 4, 3, kittyVoice={"id": "v"}), "a voice-over", BY_HAND)])
+def test_what_a_cut_would_leave_behind_is_named_and_nothing_is_cut(desk, item, what, how):
+    """Told by the app: gemma4:e4b left out what was in the way. It names
+    only what was asked for, and how to get on."""
     edits, screen = desk(document(c9=item))
-    said = (f"The cut or speed change wasn't made: the video has {what} that would no longer fit the picture, but you "
-            "can do it by hand in the editor.")
-    for call in (CUT3, ("clip_speed", {"clipId": "c1", "speed": 2})):
+    fits = f"the video has {what} that would no longer fit the picture."
+    for call, said in ((CUT3, f"Nothing was cut: {fits} {how.format(first='cut')}"),
+                       (("clip_speed", {"clipId": "c1", "speed": 2}),
+                        f"The speed wasn't changed: {fits} {how.format(first='change the speed')}")):
         out, _ = chat([say(call), say(text="You can do that by hand.")], edits.call)
         assert out["reply"] == said
     assert screen.rev == 0
@@ -292,7 +305,7 @@ def test_a_title_at_the_start_does_not_hold_cutting_back(desk):
 def test_a_project_with_no_picture_offers_no_cutting_and_never_fails(desk):
     raw = document()
     raw["items"] = {"c9": words("top", 0, 3)}
-    assert desk(raw)[0].names == {"clip_update", "title_add", "edit_undo"}
+    assert desk(raw)[0].names == {"clip_update", "title_add", "title_change", "title_remove", "edit_undo"}
     assert chat_tools.loose(docs.view(raw)) == [] and chat_tools.main_pieces(docs.view(raw)) == []
 
 
@@ -300,7 +313,7 @@ def test_a_very_long_timeline_is_not_given_whole(desk):
     raw = document()
     raw["items"] = {f"c{n}": picture("game", n, 1, f"k{n}") for n in range(60)}
     edits, screen = desk(raw)
-    assert edits.names == {"cut_out", "title_add", "edit_undo"} and len(edits.facts) < 1500
+    assert edits.names == {"cut_out", "title_add", "title_change", "title_remove", "edit_undo"} and len(edits.facts) < 1500
     assert "too many pieces" in edits.facts
     edits.call("cut_out", {"from": 5.5, "to": 40})          # a cut needs no list of pieces
     assert len(pieces(screen)) == 26 and edits.lines()[0]["values"] == {"what": "5.5-40"}
@@ -548,7 +561,7 @@ def test_a_title_added_in_the_same_reply_stops_the_cut_after_it(desk):
     edits, screen = desk()
     edits.call("title_add", {"start": 12, "style": {"content": "WOW"}})
     for name, args in (CUT3, ("clip_speed", {"clipId": "c1", "speed": 2})):
-        assert "a title or text that would no longer fit the picture, but you can do it by hand" in edits.call(name, args)[0]
+        assert 'a title that would no longer fit the picture. Say "remove the title"' in edits.call(name, args)[0]
     assert pieces(screen) == [(0.0, 20.0)]
 
 
@@ -776,7 +789,7 @@ def test_the_process_ends_when_the_engine_goes_away(desk, monkeypatch, tmp_path)
 
 # ---- the reply (server/agent.py) -------------------------------------------------------------------
 
-E = frozenset((*chat_tools.NAMES, "edit_undo"))
+E = frozenset((*chat_tools.NAMES, "title_change", "title_remove", "edit_undo"))
 
 
 def say(*calls, text=""):
@@ -798,7 +811,7 @@ class Offered:
 
 
 def chat(turns, call_tool, message="cut the first 3 seconds", editing="the tools'", judge=None, wants="edit", meant=None,
-         gone=None, history=(), kinds=None):
+         gone=None, history=(), kinds=None, **looks):
     """One exchange with a scripted model; it says "Done." when its script is
     over. `editing` is by default the tools whose call this is."""
     asked, turns = [], list(turns)
@@ -815,7 +828,7 @@ def chat(turns, call_tool, message="cut the first 3 seconds", editing="the tools
     out = agent._exchange([{"role": "system", "content": getattr(editing, "facts", "")}, *history,
                            {"role": "user", "content": message}], [], call_tool, ask, "m", editing=editing,
                           judge=judge, sort=wants if callable(wants) else lambda text, before="": wants, meant=meant, gone=gone,
-                          question=agent.last_question(list(history)), kinds=kinds)
+                          question=agent.last_question(list(history)), kinds=kinds, **looks)
     return out, asked
 
 
@@ -1684,7 +1697,7 @@ def test_a_refused_remove_is_not_told_to_be_tried_again(desk):
     edits, _ = desk()
     title = ("title_add", {"start": 12, "style": {"content": "WOW"}})
     out, asked = chat([say(title), say(CUT3), say(text="I couldn't cut the start.")], edits.call)
-    assert len(asked) == 3 and out["reply"].startswith('Added the title "WOW" from 12 to 16 s.\nThe cut or speed')
+    assert len(asked) == 3 and out["reply"].startswith('Added the title "WOW" from 12 to 16 s.\nNothing was cut: ')
 
 
 def test_what_is_not_known_ends_the_reply_in_the_apps_own_words(desk):

@@ -132,6 +132,7 @@ contextBridge.exposeInMainWorld('studio', {
       ipcRenderer.invoke('editor:setBounds', rect),
     setVisible: (visible: boolean): Promise<{ ok: boolean }> => ipcRenderer.invoke('editor:setVisible', visible),
     focus: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('editor:focus'),
+    undo: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('editor:undo'),
     blur: (why?: 'pointer' | 'focus'): Promise<{ ok: boolean }> => ipcRenderer.invoke('editor:blur', why),
     close: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('editor:close'),
     getState: (): Promise<Record<string, unknown> | null> => ipcRenderer.invoke('editor:getState'),

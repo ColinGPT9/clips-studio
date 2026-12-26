@@ -13,7 +13,7 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 ### Added
 
 - **AI Chat can edit the project open in the editor.** Ask it to cut out a stretch, change the speed or
-  the volume, mute, or add a title ("cut the first 3 seconds"), and it happens in the editor at once with
+  the volume, mute, or add, change or remove a title ("cut the first 3 seconds"), and it happens in the editor at once with
   the editor's own tools; Ctrl+Z or "undo that" takes it back. It says so instead of cutting when a
   title, animation, voice-over or dub would be left behind, and makes no cut when it isn't clear
   which part should go: it gives both ways to say it.

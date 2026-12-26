@@ -1961,6 +1961,10 @@ On the Editor page, with a project open there, the box also offers three of the 
 (`clip_update` for the volume and the mute, `clip_speed`, `title_add`), read live from the editor's MCP server
 (`kitty_editor/chat_tools.py`), and `cut_out` (`from` and `to`, in seconds of the video as it was when the
 person asked): the engine makes that cut with the editor's `clips_split` and `clips_remove`, whole or not at all.
+While the video has a title there are two more (`kitty_editor/chat_titles.py`): `title_change` (`title`, and any of `words`,
+`color`, `size`, `place`, `start`, `seconds`) and `title_remove` (`title`), each one undo step made with the editor's `edit_apply`
+or `clips_remove`. With several titles and none named in the message, the reply asks which one and nothing changes.
+Before a tool for titles or animations runs, the model is asked once what the message is about, so an animation never goes for a title.
 Before the first cut the model is asked once which part the message names, and a cut on the wrong side of it is not made. "Undo that" is done by the app with that
 server's `edit_undo`: one or two short questions to the model first sort what the message asks for. They are not in Clips Kitty's own MCP
 server: outside agents use the editor's server through Settings, Connect AI apps. The engine fills

@@ -40,6 +40,7 @@ import {
 import { subscribePanel } from '../lib/assistantPanel'
 import { areaToPhysical, throttled } from '../lib/editorBounds'
 import { useEditorCover, useEditorCoverHolds } from '../lib/editorCover'
+import { isUndoKey, keepsOwnUndo } from '../lib/editorKeys'
 import { editorWhere } from '../lib/editorPlace'
 import { sendAnimationsOffer } from '../lib/editorAnimations'
 import { sendVoiceOffer } from '../lib/editorVoice'
@@ -455,6 +456,22 @@ function ProjectView({
       document.removeEventListener('keydown', onDown)
       document.removeEventListener('keyup', onUp)
     }
+  }, [bridge, editorUp])
+
+  // Ctrl+Z pressed on the app's page is the editor's undo, as if pressed there:
+  // AI Chat's replies say it takes a change back, and the keys are in its
+  // message box then. A field with text of its own keeps it. One press at a
+  // time, none left out.
+  useEffect(() => {
+    if (!editorUp) return
+    let last: Promise<unknown> = Promise.resolve()
+    const onUndo = (e: KeyboardEvent): void => {
+      if (e.defaultPrevented || !isUndoKey(e) || keepsOwnUndo(document.activeElement as HTMLInputElement | null)) return
+      e.preventDefault()
+      last = last.then(() => bridge?.undo?.()).catch(() => undefined)
+    }
+    document.addEventListener('keydown', onUndo)
+    return () => document.removeEventListener('keydown', onUndo)
   }, [bridge, editorUp])
 
   const shownProject = store.shownId && store.project?.id === store.shownId ? store.project : null

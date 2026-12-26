@@ -36,6 +36,7 @@ TOOLS = {
     "clips_split": ("Cuts each named clip in two.", {"clipIds": IDS, "time": NUMBER}, "splitClips"),
     "title_add": ("Places a title.", {"start": NUMBER, "duration": NUMBER, "style": {"type": "object"}},
                   "addTextClip"),
+    "edit_apply": ("One of the editor's own commands.", {"command": {"type": "object"}}, None),
     "edit_undo": ("Undo.", {}, None),
 }
 
@@ -87,6 +88,8 @@ def tool(window: Window, name: str, args: dict) -> dict:
         return summary(window.call("edit.undo", {"path": path}))
     if name == "export_start":
         return window.call("export.start", {"path": path, **args})
+    if name == "edit_apply":
+        return summary(window.call("edit.apply", {"path": path, "command": args["command"]}))
     missing = [k for k in ("clipId", "clipIds") if k in TOOLS[name][1] and k not in args]
     if missing:
         raise ValueError(f"missing field `{missing[0]}`")
