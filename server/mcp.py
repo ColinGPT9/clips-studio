@@ -728,6 +728,8 @@ def _set_clip_text(args: dict) -> str:
         body["hashtags"] = [str(h).strip() for h in raw if str(h).strip()]
     if not body:
         return "Nothing changed: pass a title, a description or hashtags."
+    if not body.get("title", "x").strip():
+        return "Nothing changed: a clip's name can't be empty. This is its name in the Library, not a title shown in the video."
     try:
         clip = _request("PATCH", f"/clips/{clip_id}", body)
     except urllib.error.HTTPError as e:
