@@ -45,7 +45,7 @@ BLEND_KEY = "kittyBlend"
 BLEND = "display"                # drawn in display gamma (fork section 15)
 ADD_KEY = "kittyAnimationAdd"    # the queued change that made the clip (apply runs each once)
 NOTE_MISSING = "animation_missing"
-NOTE_LEFT_OUT = "animations_left_out"     # made by 441a8aec, no longer made
+NOTE_LEFT_OUT = "animations_left_out"     # made by f9b49de3, no longer made
 PENDING = "pending.json"
 APPLYING = "pending.applying"
 NOT_APPLIED = "The animation could not be put in the editor. Your project is as it was."
@@ -286,7 +286,7 @@ def mode_of(manifest: dict) -> tuple[str, list | None, bool]:
     """(mode, baked, to_import) of a project. `baked` None means "the
     clip's record as it is when exported" (an old project whose picture may
     show them); `to_import` True: an old project whose picture has no
-    animations (441a8aec's note, or made from the source), whose record's
+    animations (f9b49de3's note, or made from the source), whose record's
     animations come in as layers at its next open."""
     found = manifest.get("animations")
     if isinstance(found, dict) and found.get("mode") in ("layers", "in_picture"):
@@ -489,7 +489,7 @@ def has_pending(data_dir, project_id: str) -> bool:
 def bring_in_old(data_dir, project_id: str, overlays) -> int:
     """An old project whose picture has no animations (mode_of: to_import):
     the clip's recorded animations are queued as layers, the manifest says
-    "layers" from now on, and 441a8aec's note goes. How many were queued."""
+    "layers" from now on, and f9b49de3's note goes. How many were queued."""
     manifest = registry.load(data_dir, project_id)
     _, _, to_import = mode_of(manifest)
     if not to_import:

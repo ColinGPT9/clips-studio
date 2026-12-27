@@ -10,13 +10,13 @@ Offline evidence proves software behavior; it does not prove the live demo.
 | Requirement | Evidence | State |
 |---|---|---|
 | Verify second-entry eligibility, new-work window, deadline/time zone and submission requirements before coding | RULES_CHECK.md and the recorded rules-page inspection | Verified; organizer discretion remains |
-| Fetch main and create the named new branch | Base `8dab0ce`; branch `feature/twitch-clip-autopilot`; NEW_WORK.md | Verified |
+| Fetch main and create the named new branch | Base `c8eb7ac`; branch `feature/twitch-clip-autopilot`; NEW_WORK.md | Verified |
 | Preserve first-entry files, named branches and external GTA repository | Entry commits change no protected first-entry documents; no operations on protected branches or external repository | Verified for this work |
 | Dedicated build thread and session ID | RULES_CHECK.md and SUBMISSION.md; environment/thread metadata agree | ID verified; client `/status` capture pending |
 | Submission description, Codex use, repo/branch links | SUBMISSION.md | Written |
 | Entry-only commits and existing foundations | NEW_WORK.md; reproducible base-to-branch log | Written |
 | Judge instructions: Client ID, connect, WoopSocial and clips watch | JUDGE_SETUP.md | Written |
-| Pull request to main | https://github.com/ColinGPT9/clips-studio/pull/202; merge `0963ff2e8fee5031f3bb9361be8b32f79b4ba8aa` | Merged; includes approval add-on #204 |
+| Pull request to main | https://github.com/ColinGPT9/clips-studio/pull/202; merge `28ee97fa048eb0aedd0b962b65a398629e4b7f12` | Merged; includes approval add-on #204 |
 | Public YouTube URL and actual demonstration | Placeholder and recording plan in SUBMISSION.md / DEMO_SCRIPT.md | Pending owner/live evidence |
 
 ## Build requirements
@@ -62,7 +62,7 @@ tests (10 skips), 1,509 exact expanded platform tests (8 skips), Ruff,
 API-reference consistency, TypeScript, desktop build and all five renderer/
 hook regression scripts. Both JUnit reports have zero failures or errors.
 Follow-up CI run 41256603085 passed all six jobs; CodeQL run 41256602980
-passed both analyses on `275edf67`. PR #205 merged as `fb1b002b`. These
+passed both analyses on `9ee14043`. PR #205 merged as `fc31f70c`. These
 results are separate from the earlier merged-base CI evidence.
 
 ## Required live evidence still missing
@@ -106,7 +106,7 @@ opening the PR cannot substitute for the pending live-account and video evidence
 
 | Add-on requirement | Evidence | State |
 |---|---|---|
-| Branch from fetched entry head; PR into the entry branch | `feature/clip-autopilot-text-updates` based on `6326b19`; NEW_WORK.md; https://github.com/ColinGPT9/clips-studio/pull/204 | Merged into the entry branch, then main through #202 |
+| Branch from fetched entry head; PR into the entry branch | `feature/clip-autopilot-text-updates` based on `e64f8a6`; NEW_WORK.md; https://github.com/ColinGPT9/clips-studio/pull/204 | Merged into the entry branch, then main through #202 |
 | Verify current Discord details before coding and record this session | Official sources and differences in TEXT_UPDATES.md; environment session ID | Verified |
 | Off-by-default settings, Away safety gate, local Gemma/plain fallback | server/text_updates.py; guarded settings tests; local-only bounded inference | Verified offline |
 | Shared first-answer decision helpers; watcher tick integration even with watching off | server/automation.py; button/typed/app, stale-answer, off-watch, baseline and Deny admission regressions | Verified offline |

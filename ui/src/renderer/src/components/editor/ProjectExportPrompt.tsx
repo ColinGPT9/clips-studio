@@ -6,7 +6,7 @@
  *  in editor", "Make it anyway" and "Cancel". First focus is never on "Apply
  *  anyway" or "Make it anyway", so Enter by reflex never replaces the export.
  *
- *  Ported from commit b43d905 (step 8) with new words. Mounted once in
+ *  Ported from commit 799e234 (step 8) with new words. Mounted once in
  *  App.tsx; it holds the editor's cover while open (lib/editorCover.ts), so
  *  it is never drawn under the editor. */
 import { useEffect, useRef, useState } from 'react'

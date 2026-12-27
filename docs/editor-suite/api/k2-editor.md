@@ -180,7 +180,7 @@ A project whose manifest can't be read is listed with `state: "failed"` (and `da
 | `watermark_still` | **added in this step:** a moving watermark is placed at one spot (the right edge's middle) |
 | `music_missing` | **added in this step:** the clip's music file is gone, so there is no music in the project |
 | `animation_missing` | an animation added with AI Chat (HyperFrames) had lost its file, so it was left out (step HF-L: every other animation is a layer of its own, on top, tagged `kittyAnimation` and `kittyBlend: "display"`) |
-| `animations_left_out` | no longer made (441a8aec only). Its projects bring the clip's animations in as layers at their next open, and the note goes |
+| `animations_left_out` | no longer made (f9b49de3 only). Its projects bring the clip's animations in as layers at their next open, and the note goes |
 
 `source_missing` and `from_export` projects hold one piece and no caption, hook, music or watermark items. Never added: an end card.
 
@@ -240,7 +240,7 @@ The messages (the UI shows its own strings and reads only `reason`): "This clip 
 
 A clip the editor never exported has no file in `data/clips/projects/`: each rule is one path comparison that says no, and every render, argv snapshot and golden file is as before.
 
-**Ported from the hand-built editor (commit b43d905)**, with the smallest changes that keep the behaviour:
+**Ported from the hand-built editor (commit 799e234)**, with the smallest changes that keep the behaviour:
 
 | From | Taken | Changed |
 |---|---|---|
@@ -317,7 +317,7 @@ A clip the editor never exported has no file in `data/clips/projects/`: each rul
 | `ui/src/renderer/src/lib/editorLanguages.ts` | (step langs) the answers to the editor's Other languages page, and its make around `makeLanguageTabs` |
 | `ui/src/renderer/src/lib/editorAnimations.ts` | (Animations by hand) the answers to the editor's Library > Animations page, with the engine's animation routes |
 | `ui/src/renderer/src/lib/editorCover.ts` | the cover gate (`useEditorCover`) |
-| `ui/src/renderer/src/lib/projectExportPrompt.ts`, `components/editor/ProjectExportPrompt.tsx` | Quick edit's question before it makes an editor export again (ported from b43d905, new words) |
+| `ui/src/renderer/src/lib/projectExportPrompt.ts`, `components/editor/ProjectExportPrompt.tsx` | Quick edit's question before it makes an editor export again (ported from 799e234, new words) |
 | `ui/src/renderer/src/lib/api.ts` | `editorApi` (the routes above), `renderRequest` / `newFilesRequest` (E5) |
 | `tests/test_ui_editor_page.py`, `tests/test_ui_editor_main.py` | source tests |
 

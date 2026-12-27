@@ -10,7 +10,7 @@
  *  (when the editor is found and its project is there), apply anyway (the
  *  same request with replace_project_edits), or leave it.
  *
- *  Ported from the step 8 editor (commit b43d905) with new words.
+ *  Ported from the step 8 editor (commit 799e234) with new words.
  *  ProjectExportPrompt (components/editor/, mounted once in App.tsx) answers
  *  the question; with nothing mounted the answer is "leave it". A clip the
  *  editor never exported never meets any of this. */

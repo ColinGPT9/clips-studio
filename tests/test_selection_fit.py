@@ -92,7 +92,7 @@ def reaction_window():
     return ClipCandidate(start=300.0, end=310.0, score=70, hook="no way", source="signal")
 
 
-# Selection 1's results, recorded from the unchanged code (5c3fb52) before
+# Selection 1's results, recorded from the unchanged code (685acf9) before
 # selection 2 existed, faults included: what scoring.selection: 1 gives.
 V1_T12 = (84.5, 103.0)
 V1_HOOK = (14.5, 26.0)
@@ -364,7 +364,7 @@ def mid_sentence_cases():
     }
 
 
-# Selection 1's results, recorded from the unchanged code (5c3fb52) before
+# Selection 1's results, recorded from the unchanged code (685acf9) before
 # selection 2 existed, faults included: what scoring.selection: 1 gives.
 V1_MID_SENTENCE = {
     "a breath": (108.2, 125.2),

@@ -32,7 +32,7 @@
     "min_duration": 10,
     "max_duration": 60
   },
-  "base_commit": "e21319f0a54b214bf8ef17e8940414671ba219e3",
+  "base_commit": "7cbb02e691ea743a7b9a9216fde44803296f2610",
   "observed_before": [
     24.14,
     57.46

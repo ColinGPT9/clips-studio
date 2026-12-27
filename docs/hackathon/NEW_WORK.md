@@ -12,12 +12,12 @@ the actual changes; these records are evidence, not an organizer eligibility dec
 
 | Contribution | Date (author offset preserved) | Commit |
 |---|---|---|
-| Twitch connected accounts, the plugin account gateway and stream workflows (#182) | 2026-10-25T13:45:42-04:00 | [c93ca98](https://github.com/ColinGPT9/clips-studio/commit/c93ca98b9c597260e38a907e401b5f003f4b3e3f) |
-| Bind Twitch recordings to viewer nominations in desktop | 2026-10-26T17:06:49-04:00 | [9c4543f](https://github.com/ColinGPT9/clips-studio/commit/9c4543fe5be3c1a526dabfd716f72a49a9c4545b) |
-| Allow viewer-authorized EventSub on selected public channels | 2026-10-27T12:20:40-04:00 | [c613304](https://github.com/ColinGPT9/clips-studio/commit/c6133044942eca07eef60aa1fa483e454cfe0275) |
-| Collect Twitch nominations from a viewer-selected channel | 2026-10-27T15:40:26-04:00 | [d766dc9](https://github.com/ColinGPT9/clips-studio/commit/d766dc9288da970ad82ee7e0ac6534c8760c0251) |
-| Allow selected public channels in desktop VOD timestamp links | 2026-10-27T16:14:40-04:00 | [99ab168](https://github.com/ColinGPT9/clips-studio/commit/99ab1680ab9bdcc344fe72a958d71e36b7c71a9e) |
-| Show live Twitch activity and add optional local host narration | 2026-10-27T23:27:35-04:00 | [4583758](https://github.com/ColinGPT9/clips-studio/commit/4583758fb6b68df24d9feae57222116446cbf5fe) |
+| Twitch connected accounts, the plugin account gateway and stream workflows (#182) | 2026-10-25T13:45:42-04:00 | [0a5ccaf](https://github.com/ColinGPT9/clips-studio/commit/0a5ccafbbf2181cb4334e2b96e3bd1c32b141754) |
+| Bind Twitch recordings to viewer nominations in desktop | 2026-10-26T17:06:49-04:00 | [41482f7](https://github.com/ColinGPT9/clips-studio/commit/41482f7a924886d69ac2e04804523e119da036eb) |
+| Allow viewer-authorized EventSub on selected public channels | 2026-10-27T12:20:40-04:00 | [9e8075d](https://github.com/ColinGPT9/clips-studio/commit/9e8075d45827c1096fa70a8d5e9bf18170f83a74) |
+| Collect Twitch nominations from a viewer-selected channel | 2026-10-27T15:40:26-04:00 | [8310ff4](https://github.com/ColinGPT9/clips-studio/commit/8310ff4f963a75ded7c800141a15f39a7e9bb182) |
+| Allow selected public channels in desktop VOD timestamp links | 2026-10-27T16:14:40-04:00 | [8f07f8d](https://github.com/ColinGPT9/clips-studio/commit/8f07f8dca52068f59208d193cb8b0b4aed005efc) |
+| Show live Twitch activity and add optional local host narration | 2026-10-27T23:27:35-04:00 | [4583758](https://github.com/ColinGPT9/clips-studio/commit/5ed44dc54ab98005f80d8e72b0c04af1f230f6a4) |
 
 The new workflow lets a viewer select a broadcaster, receive community
 nominations through EventSub, discover the corresponding recording, check its

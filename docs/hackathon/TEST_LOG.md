@@ -32,7 +32,7 @@ latest instruction. Offline results below do not prove live-service success.
 
 | ID | Date | Result | Evidence | Notes |
 |---|---|---|---|---|
-| 1.3 | 2026-10-26 | pass (offline) | `pytest tests/test_woopsocial.py tests/test_woopsocial_api.py tests/test_woopsocial_once.py tests/test_publish_followup.py tests/test_clip_posts.py`: 166 passed on base `4803dad` | Existing client/API, once-only and post-state coverage; no real publish attempted. |
+| 1.3 | 2026-10-26 | pass (offline) | `pytest tests/test_woopsocial.py tests/test_woopsocial_api.py tests/test_woopsocial_once.py tests/test_publish_followup.py tests/test_clip_posts.py`: 166 passed on base `ad74d8f` | Existing client/API, once-only and post-state coverage; no real publish attempted. |
 | 4.10-regression | 2026-10-26 | pass (offline) | `test_stopping_desktop_events_leaves_nomination_consumer_running`; failed before fix | Desktop DELETE releases its own consumer instead of stopping every listener. Live recovery remains unverified. |
 | 4.7-non-live | 2026-10-26 | pass (offline) | `test_non_live_online_event_does_not_start_nomination_timeline`: four parameters failed before fix | Explicit non-live broadcasts are ignored; legacy envelopes without type remain compatible. |
 | 4.11/4.12-regression | 2026-10-26 | pass (offline) | `tests/test_stream_workflows_recordings.py` | Own-owner/stream matching, bounded persisted backoff, restart, missed offline transition, expiry and explicit retry; identity discovery does not verify clock alignment. Filename follows the existing CI collection pattern. |
@@ -43,7 +43,7 @@ latest instruction. Offline results below do not prove live-service success.
 | Recording UI smoke | 2026-10-26 | pass (local fixture) | `D:/ck-hackathon/artifacts/recording-ui-smoke.json`, `recording-binding-form.png`, `recording-binding-saved.png` | Actual React component in a hidden Electron window: candidate prefill, unchecked-save gate, nomination timestamp, explicit check/save, correct authenticated PUT and confirmation. Screenshots visually inspected. All requests intercepted by a private fixture; no Twitch/API network call or live timing claim. |
 | Startup lifecycle | 2026-10-26 | pass locally; CI revalidation pending | Initial CI run `40401666066`, Plugin platform job `121848810318`; new constructor regression failed before fix; 246 related tests pass after fix | Initial branch started a background archive worker on app construction; Linux CI exposed a race during optional-storage recovery/output capture. Resume now belongs to actual app startup, with synchronous storage recovery and worker join on shutdown. |
 | Full platform local collection | 2026-10-26 | blocked by existing environment issue | `D:/ck-hackathon/artifacts/host-platform-validation.log`, `base-plugin-collection.log` | Two unchanged plugin suites fail pytest collection on this Windows Python environment in `tempfile.__getattr__` while generating HTTPError parameter IDs. The same error reproduces on untouched main; the focused Twitch/API checks pass. Remote Linux CI remains authoritative for its complete platform job. |
-| CI / CodeQL | 2026-10-26 | pass at `e1a14ab` | CI `40402914230`; CodeQL `40402914398` | All six CI jobs passed, including the full Linux platform job. The lifecycle fix above is remotely verified. Later UI changes require their own checks. |
+| CI / CodeQL | 2026-10-26 | pass at `eb544af` | CI `40402914230`; CodeQL `40402914398` | All six CI jobs passed, including the full Linux platform job. The lifecycle fix above is remotely verified. Later UI changes require their own checks. |
 | 2.1/2.2 lifecycle | 2026-10-26 | pass (private source runtime; partial UI coverage) | `D:/ck-hackathon/artifacts/plugin-lifecycle.json`, `runtime-plugin-installed.json` | Actual plan/install/pin, disable/enable, uninstall, restart while absent, then reinstall0.4.1. Disabled/absent detector jobs return clear400 errors. This does not prove every Add Videos/Watch interaction. |
 | 2.2 Watch detector | 2026-10-26 | pass (local UI fixture after fix) | `ui/scripts/test-watch-detector.cjs`; private `watch-detector-before.json` / `watch-detector-after.json` | Actual Watch form and picker: selected available detector survives refresh; uninstall refresh previously left it selected as unavailable. It now visibly selects All games and submits without the removed pipeline. Sibling cards/network are fixtures; no watch or publication created. |
 | 2.4 synthetic negative | 2026-10-26 | pass (source runtime) | Actual MCP `queue_local_file`, `job_status`, `list_clips`; private `runtime-mcp.jsonl` | Job1 completed with GTA0.4.1 explicitly running and zero clips. The40s media and three-segment transcript are authored synthetic fixtures; this is not ASR or real GTA quality evidence. |
@@ -87,7 +87,7 @@ were sent by these tests.
 | Refreshed frozen host | Build/smoke pass, current runtime not-run | a81792 backend build exit0, startup and bundled Python/process-pool checks pass. Does not contain the subsequent selected-public-channel changes; those need their own build/runtime verification. |
 | Viewer OAuth / real EventSub | Pending | Earlier grant expired before exchange; fresh user:read:chat + clips:edit grant and bounded background poll active. No durable account or live chat pass claimed. |
 
-## Completed verification at functional d766dc9
+## Completed verification at functional 8310ff4
 
 - Full current local suite: **5397 passed,16 skipped,4270 warnings in738.29s**; private host-viewer-full-tests.log. Existing UTF8/Git Bash and display-ID-only HTTPError collection workaround; no assertions changed.
 - CI40571245311 and CodeQL40571245235 both completed successfully. UI typecheck, renderer client checks, production build and hidden Electron selected-channel fixture passed.
@@ -102,7 +102,7 @@ were sent by these tests.
 - The desktop consumer joined/released while the workflow collector remained connected with chat. Explicitly stopping collection then closed the listener. Account remains connected; global automation remains off.
 - The real desktop timestamp check initially failed400 because vod_link omitted broadcaster_id in its allowed-parameter list. A regression reproduced that refusal before the one-parameter repair in99ab168. Afterward212affected tests, Ruff and diff checks passed. The actual selected-channel request returned the verified archive2911450591/stream317745332471 (27240s), linking at60s.
 - Private evidence: zackrawrr-live-context.json and zackrawrr-viewer-eventsub.json. These real-service observations do not establish a live stream transition, nomination timeline, verified chat/VOD clock alignment, native Twitch clip or social delivery. No chat message, public clip or social post was sent.
-- Current99ab168 frozen rebuild and CI are in progress; prior full-suite/frozen-render evidence above remains associated with d766dc9.
+- Current99ab168 frozen rebuild and CI are in progress; prior full-suite/frozen-render evidence above remains associated with 8310ff4.
 
 ## Submission cut frozen after user timing approval
 

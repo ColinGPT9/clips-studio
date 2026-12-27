@@ -14,7 +14,7 @@ that window would replace, or leave out, the editor's changes, so:
 - Make clips again counts the clip as edited; Storage never takes the export.
 
 Ported from the hand-built editor's tests (tests/test_step8_routes.py and
-tests/test_step8_engine.py at commit b43d905: "A clip whose file is a
+tests/test_step8_engine.py at commit 799e234: "A clip whose file is a
 project export", "Everything made from a clip's own window"), rewritten for
 the file rule: there is no project_exports table here.
 

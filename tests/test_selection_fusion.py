@@ -139,7 +139,7 @@ def quarters(wins, length=LONG):
 LATE_PICKS = [(0, 30, 62), (400, 430, 64), (800, 830, 61)]
 HOT_PICKS = [(0, 30, 62), (100, 130, 64), (290, 320, 5)]
 
-# Selection 1's results, recorded from the unchanged code (5c3fb52) before
+# Selection 1's results, recorded from the unchanged code (685acf9) before
 # selection 2 existed, faults included: what scoring.selection: 1 gives.
 V1_T10_WINDOWS = [
     (32.0, 43.0), (52.0, 63.0), (65.0, 76.0), (87.0, 98.0), (94.0, 105.0), (102.0, 113.0), (110.0, 121.0),

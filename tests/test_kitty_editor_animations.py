@@ -163,7 +163,7 @@ def test_a_layer_takes_its_trim_speed_and_look_and_carries_no_link():
 
 
 def test_the_mode_of_older_projects(tmp_path):
-    """Review S4: an older project whose picture has no animations (441a8aec's
+    """Review S4: an older project whose picture has no animations (f9b49de3's
     note, or made from the source) brings them in as layers; one made from a
     file that shows them keeps them in the picture."""
     assert animations.mode_of({"animations": {"mode": "layers", "baked": []}}) == ("layers", [], False)

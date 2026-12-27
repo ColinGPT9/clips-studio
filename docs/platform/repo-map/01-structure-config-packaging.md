@@ -1,7 +1,7 @@
 # Repo map: structure, configuration, logging, packaging, distribution, updates
 
 Area notes for `docs/platform/repo-map.md`. Repository `/home/user/clips-studio`,
-branch `claude/open-platform-w4eh9g` at `1d13723` (684 tracked files, 50 commits, no
+branch `claude/open-platform-w4eh9g` at `3b5201d` (684 tracked files, 50 commits, no
 git tags in the checkout). Every claim cites a repo-relative path; "(inferred)" marks
 anything not seen directly. Nothing in the repository was modified; the only commands
 run against the code were read-only Python imports of `core.paths`, `core.binaries` and

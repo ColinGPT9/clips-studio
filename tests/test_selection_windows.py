@@ -72,7 +72,7 @@ def skip_the_third_and_reverse(shown):
     return [w for i, w in enumerate(shown) if i != 2][::-1]
 
 
-# Selection 1's answers, recorded from the unchanged code (5c3fb52) before
+# Selection 1's answers, recorded from the unchanged code (685acf9) before
 # selection 2 existed, faults included: what scoring.selection: 1 gives.
 V1_T9 = [
     (30.0, 55.0, 82, "what happens at 280 seconds"), (80.0, 105.0, 69, "what happens at 230 seconds"),

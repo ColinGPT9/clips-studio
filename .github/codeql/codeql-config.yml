@@ -62,7 +62,7 @@
 #
 # They are dismissed through the API/UI and NOT with `# codeql[...]` comments:
 # GitHub code scanning ignores in-source suppression comments. Tried on
-# 354583b, all three still reported.
+# 7ad4ef5, all three still reported.
 #
 # The consequence to know about: a dismissal is pinned to a line number, so an
 # edit that shifts one of these lines retires the dismissal and opens a fresh

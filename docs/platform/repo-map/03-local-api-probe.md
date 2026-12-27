@@ -313,7 +313,7 @@ string (`sport: dict | str | None`, `server/api.py:49`); `sports.clean('fakeball
 
   Earlier in the probe the same command printed `?? docs/platform/` (first call) and then nothing (second call).
   Explanation, from `git log --oneline -5 -- docs/platform` and `git ls-files docs/platform`: HEAD is now
-  `c3bd2c1 Platform: save the overnight brief, the progress log and the decisions log`, which tracks
+  `1ab296b Platform: save the overnight brief, the progress log and the decisions log`, which tracks
   `docs/platform/BRIEF.md`, `DECISIONS.md`, `PROGRESS.md` (mtimes 12:47:42), and `docs/platform/research-notes/comfyui.md`
   appeared at 12:51:31. None of this was done by this probe: it ran no git command that changes state and wrote only
   under the scratchpad. No tracked file is modified (`git status --short` shows no ` M` lines; `git diff --cached

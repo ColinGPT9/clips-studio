@@ -7,7 +7,7 @@ same pace and speaker, the same ffprobe questions and the same ffmpeg mix.
 
 So Piper, ffprobe and ffmpeg are faked here and everything dubbing asks of
 them is compared with tests/snapshots/dub_piper.json. That file was recorded
-by running this very test on the commit before the voice layer (758219a), and
+by running this very test on the commit before the voice layer (25ee982), and
 is only ever rewritten on purpose:
 
     python -m pytest tests/test_voice_dub_piper_snapshot.py --update-snapshots

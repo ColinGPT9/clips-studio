@@ -11,7 +11,7 @@
   before the box existed, for a creator with learned context, for one
   without, and for no creator. tests/creator_note_prompts.py records the
   prompts; tests/fixtures/creator_note/prompts_before.json is what it
-  recorded when run against the app before this step (commit 14a2f8c).
+  recorded when run against the app before this step (commit faf4098).
 - "Erase everything learned" keeps it, "Delete creator" removes it, and
   merging two profiles keeps the one that is written.
 """

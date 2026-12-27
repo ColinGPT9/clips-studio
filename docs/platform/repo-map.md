@@ -1,6 +1,6 @@
 # Clips Kitty repo map (Phase 0A of the open-platform plan)
 
-Written 2026-10-06 against branch `claude/open-platform-w4eh9g` at `1d13723` (== `main` after PRs #123 and #125).
+Written 2026-10-06 against branch `claude/open-platform-w4eh9g` at `3b5201d` (== `main` after PRs #123 and #125).
 Read-only survey of the repository; nothing here was produced by running the app on real footage.
 Every claim cites a repo-relative path; "(inferred)" marks a judgement rather than something the code says.
 

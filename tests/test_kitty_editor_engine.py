@@ -413,7 +413,7 @@ def test_hook_music_and_watermark_are_carried_where_the_editor_has_an_equivalent
 
 def test_animations_from_ask_clips_kitty_are_no_longer_said_to_be_left_out():
     # HyperFrames overlays come into the editor as layers of their own (step
-    # HF-L, kitty_editor/animations.py), so 441a8aec's note is never made.
+    # HF-L, kitty_editor/animations.py), so f9b49de3's note is never made.
     overlay = {"file": "anim-1.mov", "start": 1.0, "duration": 3.0, "kind": "block", "label": "lower-third"}
     assert "animations_left_out" not in plan({"overlays": [overlay]})["notes"]
     assert not hasattr(build, "NOTE_ANIMATIONS")

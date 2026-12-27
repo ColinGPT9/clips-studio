@@ -174,7 +174,7 @@ One entry per judgment call: what was decided, the alternatives, why, and how to
 
 ## D25 · The compatibility check runs plugin code, so it isn't automatic yet
 
-**Decided:** `scripts/check_compatibility.py` installs a listed version with the plugin manager, checks its requirements (no graphics card, a Python if it needs one, its models up to 2 GB), runs it on a generated 40-second video through the app's runner, and records each check. It is run by hand on a throwaway machine; there is no CI job for it. The official example passed in this session's sandbox at 1f7f3c3 on Clips Kitty 2.0.0.
+**Decided:** `scripts/check_compatibility.py` installs a listed version with the plugin manager, checks its requirements (no graphics card, a Python if it needs one, its models up to 2 GB), runs it on a generated 40-second video through the app's runner, and records each check. It is run by hand on a throwaway machine; there is no CI job for it. The official example passed in this session's sandbox at 754cd43 on Clips Kitty 2.0.0.
 **Alternatives:** a CI job on every listing pull request. A plugin under test runs with the job's rights and could rewrite the results file the same job uploads, so this needs one isolated job per plugin and a separate job that only accepts its own record; designed, not built.
 **Why:** a "Compatible" label a plugin could award itself would be worse than none.
 **Undo:** delete `stats/compatibility.json` records; the badge disappears on the next build.
@@ -259,7 +259,7 @@ One entry per judgment call: what was decided, the alternatives, why, and how to
 
 **Alternatives:** a separate SDK repository (developers would lose the engine tests the SDK is checked against, and Colin would have two repositories to look after); a cookiecutter or copier template (one more tool to install before a first plugin); templates for real games (Colin said not to).
 **Why:** a developer should get from nothing to a plugin running on a test video, and then inside Clips Kitty, without reading the engine, installing more than the SDK and FFmpeg, or touching GitHub until they want a listing.
-**Undo:** each part is its own commit (8a4836b to 82cd906, then the fixes up to 99788d4). Reverting the site and drafts commits removes the promotion, and the SDK's new modules can be removed without touching the engine.
+**Undo:** each part is its own commit (c4d0fe0 to fff73b9, then the fixes up to e11ac85). Reverting the site and drafts commits removes the promotion, and the SDK's new modules can be removed without touching the engine.
 
 ## D32 · Edit: plugins suggest, the creator decides
 
@@ -283,7 +283,7 @@ One entry per judgment call: what was decided, the alternatives, why, and how to
 
 **Alternatives:** applying suggestions at the first render (an edit nobody looked at could go out on a channel that posts automatically); `keep` spans in clip seconds (a second clock beside moments, transcripts and `text.said`, and lost when the creator trims); five crops, with `bias_left` and `bias_right` (only `track`, `center` and `letterbox` are the editor's Layout buttons, and Sports and Podcast give crops other meanings); refusing unknown crops (a later plugin's crop would make this app throw away the whole answer, so it is ignored with a line); refusing values the editor doesn't offer (they are fitted to the nearest choice, logged, so the editor's controls show what the clip gets); a snapshot Take it back (restoring a saved copy would also take out the creator's own edits made since); a bulk Use (it needs a review screen first, so the creator sees each suggestion before anything renders).
 **Why:** a developer who knows a game knows where the wait is and which words to mute, but what goes into a clip is the creator's call. Suggestions in the editor let the creator see each one before anything renders, keep automatic posting exactly as it was, and make a failed plugin cost nothing.
-**Undo:** remove `edit` from `FIELDS` (`plugins/steps.py`), from the API models (`server/api.py`, with `RenderIn.suggestions`, `ClipPatch.suggestion` and `RenderFirst.suggestions` in `server/youtube_api.py`) and the `suggest_edits` call in `process_video`; `plugin_edits` then stays inert in clips' scores. The SDK's additions are optional and can stay. The work is 5dcd809, 7f7e5ad, 13a6da7, 35f2b97 and eec61e9, then the docs commit after them.
+**Undo:** remove `edit` from `FIELDS` (`plugins/steps.py`), from the API models (`server/api.py`, with `RenderIn.suggestions`, `ClipPatch.suggestion` and `RenderFirst.suggestions` in `server/youtube_api.py`) and the `suggest_edits` call in `process_video`; `plugin_edits` then stays inert in clips' scores. The SDK's additions are optional and can stay. The work is 906e56b, b3012ab, 8cd737b, 79dfef3 and 4c7fae5, then the docs commit after them.
 
 ## D33 · A re-run makes a clip the creator edited with their edits
 
@@ -300,7 +300,7 @@ One entry per judgment call: what was decided, the alternatives, why, and how to
 
 **Alternatives:** the saved options for every clip with a row (a re-run could no longer restyle the clips nobody edited); a `by` `user` split marking a clip as edited (a split set up before processing is saved so on every clip, so clips nobody edited would stop following the job); the clip's own look in a Sports job too (a match clip with only a cut would get the first run's look and card words instead of this run's); only the per-clip keys in every job (a creator's own style, branding or card words would be missing from the file outside Sports too); the job's whole split over an edited clip's found one (it would rewrite a layout the creator changed in the editor, which keeps `by` `video`); a mark written by every hand render (a new field on every clip, and clips edited before it wouldn't have one); rendering music clips on the render PC (it would leave the music out).
 **Why:** the editor shows a clip's saved options and treats them as its file, and automatic posting posts the file. A run that makes the file without them posts something the creator never approved, with their edits still on screen.
-**Undo:** revert de849d9 (review fixes), 8fec330 (docs) and 730c698, newest first. Each run then renders every clip with `_clip_opts(meta)` again, and `remade` marks the edited clips' files, as before.
+**Undo:** revert 2c2c31e (review fixes), b00d4d2 (docs) and aa1abde, newest first. Each run then renders every clip with `_clip_opts(meta)` again, and `remade` marks the edited clips' files, as before.
 
 ## D34 · Export stays with the posting Clips Kitty already has: no export plugins
 

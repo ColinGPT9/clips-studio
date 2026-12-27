@@ -1,6 +1,6 @@
 # Overnight report: Clips Kitty open platform
 
-Branch `claude/open-platform-w4eh9g`, from `main` at 1d13723. Brief: [BRIEF.md](BRIEF.md). Every decision in full: [DECISIONS.md](DECISIONS.md). Phase by phase, with test counts: [PROGRESS.md](PROGRESS.md).
+Branch `claude/open-platform-w4eh9g`, from `main` at 3b5201d. Brief: [BRIEF.md](BRIEF.md). Every decision in full: [DECISIONS.md](DECISIONS.md). Phase by phase, with test counts: [PROGRESS.md](PROGRESS.md).
 
 ## Where things stand
 
@@ -13,21 +13,21 @@ Two things are not true yet and matter most:
 
 | Phase | State | Commits |
 |---|---|---|
-| 0 · Setup, brief saved, baseline | done | c3bd2c1 |
-| 0A · Repository map (`docs/platform/repo-map.md`) | done | 5fc30c7 |
-| 0B · Research notes (22 platforms, `docs/platform/research-notes/`) | done | 0d257ce |
-| 0C · `docs/platform-research.md` | done | c349fd3 |
+| 0 · Setup, brief saved, baseline | done | 1ab296b |
+| 0A · Repository map (`docs/platform/repo-map.md`) | done | 1d7177b |
+| 0B · Research notes (22 platforms, `docs/platform/research-notes/`) | done | ce1a4d2 |
+| 0C · `docs/platform-research.md` | done | cee5319 |
 | 1 · `docs/platform-architecture.md` | done | 3160959 |
-| §9 · Independent design review, all 26 findings applied | done | cc00115, 02611f3 |
-| 2 · Public API boundary: every route labelled stable, experimental or internal; stable ones pinned by tests | done | dc64ebd, 96929d6, fa6b570 |
-| 3 · Plugin contract, Python SDK, runner, `pipeline` job option | done | 4cab905, bac61a4 |
-| 4 · Manifest (`clipskitty.yaml`), validator, JSON Schema, built-in modes described | done | 2e5d109, a04fa67 |
-| 5 · Example external pipeline (`examples/pipelines/scene-cut-highlights/`) | done | cdbcbfb, 283465a |
-| 6 · Plugin manager: install, update, roll back, turn off, pin, remove, keys | done | 10d5193, f230d31 |
-| 7 · GitHub registry: listings, index build, block list, offline search | done | 09e79c9, 66802d9, 2b881ee, 9bbc9b4 |
-| 8 · Marketplace screen and the Pipeline switch | done; not looked at on a screen | 2fc500c, 9d481f1 |
-| 9 · Model management: references, shared folder, downloads, routes | done; one small real download | ccb40bf, 4d17956 |
-| §11 · Developer documentation (`docs/developers/`: the 17 pages §11 lists, plus the generated API reference) | done; unbuilt parts labelled planned | with each phase, and 4d17956 |
+| §9 · Independent design review, all 26 findings applied | done | f30d6d1, b0a4bef |
+| 2 · Public API boundary: every route labelled stable, experimental or internal; stable ones pinned by tests | done | af8291d, 0ad93ba, 6687d8f |
+| 3 · Plugin contract, Python SDK, runner, `pipeline` job option | done | 313fd74, 54ab903 |
+| 4 · Manifest (`clipskitty.yaml`), validator, JSON Schema, built-in modes described | done | 73881c0, f5f7400 |
+| 5 · Example external pipeline (`examples/pipelines/scene-cut-highlights/`) | done | b3f4ee3, 60f76c2 |
+| 6 · Plugin manager: install, update, roll back, turn off, pin, remove, keys | done | 2d30fd0, 528f5d9 |
+| 7 · GitHub registry: listings, index build, block list, offline search | done | 8f6c45b, 1c63afd, 2b3050a, 744154f |
+| 8 · Marketplace screen and the Pipeline switch | done; not looked at on a screen | 8caa081, f3b4d17 |
+| 9 · Model management: references, shared folder, downloads, routes | done; one small real download | 6030195, 27c3ace |
+| §11 · Developer documentation (`docs/developers/`: the 17 pages §11 lists, plus the generated API reference) | done; unbuilt parts labelled planned | with each phase, and 27c3ace |
 | §13 · This report and the draft pull request | done | the commit that adds this file |
 
 ### The brief's success tests, in code

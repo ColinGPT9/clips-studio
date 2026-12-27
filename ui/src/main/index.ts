@@ -325,7 +325,7 @@ function startOllama(): void {
   // in core/paths.py, or the engine and the runtime disagree about what is
   // downloaded.
   //
-  // The 1.1.3 rename (d708b34) moved this folder to "Clips Kitty" while
+  // The 1.1.3 rename (3a1ebf4) moved this folder to "Clips Kitty" while
   // core/paths.py rightly kept the data folder at "Clips Studio", so the two
   // stopped matching: models from earlier versions were stranded and fetched
   // again. Keep whichever folder already holds models, so 1.1.3 and 1.1.4

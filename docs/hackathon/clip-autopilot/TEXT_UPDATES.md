@@ -7,7 +7,7 @@ sign-in, webhook destinations and campaign link posting are reused unchanged.
 Build session, read from the running environment:
 `01a18b17-1906-7f23-b4c4-9a99fd010bd9`.
 Add-on branch: `feature/clip-autopilot-text-updates`, based on the fetched
-`origin/feature/twitch-clip-autopilot` at `6326b19`. Its PR targets the entry
+`origin/feature/twitch-clip-autopilot` at `e64f8a6`. Its PR targets the entry
 branch, not main.
 
 ## Set up

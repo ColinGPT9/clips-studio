@@ -1,6 +1,6 @@
 # Clips Kitty open platform: research
 
-Phase 0C of the overnight brief (`docs/platform/BRIEF.md` §7). Written 2026-10-06 against `main` at `1d13723`.
+Phase 0C of the overnight brief (`docs/platform/BRIEF.md` §7). Written 2026-10-06 against `main` at `3b5201d`.
 
 **How to read the evidence.** Every web source in this document was opened and read on **2026-10-06** unless another date is given next to it; that date applies to every link below. "Not confirmed" means the claim could not be checked against a primary source and should not be relied on. Raw notes, with the 13-point template for every platform and the full source lists, are in [`docs/platform/research-notes/`](platform/research-notes/); the repository map with file paths for every claim about Clips Kitty is [`docs/platform/repo-map.md`](platform/repo-map.md). Where this document says "(inferred)", the statement is a conclusion drawn from the cited facts, not a fact a source states.
 

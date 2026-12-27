@@ -1290,7 +1290,7 @@
         "Before this step any clip with music rendered on this PC, never on a remote render PC (remote_render/dispatch.py). A clip with library music now goes out; one with the person's own file still renders here.",
         "Engine half built 2026-11-11. The UI half (the About this creator box on the Creators page, the Free music picker in the Clip Editor's Effects tab) is next; the contract is docs/editor-suite/api/step4-creator-library.md.",
         "Before this step the creator context reached only the title, description and hashtag prompt (and the capped bonus); the prompts that find, score and order clips carried nothing about the creator. The note is now in all of them when it is filled in, and in none when it is empty.",
-        "The guarantee was checked against the app before this step: tests/creator_note_prompts.py was run against an export of commit 14a2f8c and against the worktree with nothing written; the 15 prompts (three scenarios, five prompts each) were identical in full text. The recording's hashes are tests/fixtures/creator_note/prompts_before.json.",
+        "The guarantee was checked against the app before this step: tests/creator_note_prompts.py was run against an export of commit faf4098 and against the worktree with nothing written; the 15 prompts (three scenarios, five prompts each) were identical in full text. The recording's hashes are tests/fixtures/creator_note/prompts_before.json.",
         "Library sources, read on 2026-11-11: Kenney's four packs from kenney.nl (each page and each pack's License.txt say CC0); HoliznaCC0's eight tracks from freemusicarchive.org (each track page says 'is licensed under a CC0 1.0 Universal License', Instrumental: Yes, AI generated: No). FreePD is offline and was not used. Moods and categories were chosen from the sources' names and genres; nobody has listened to the files yet.",
         "analysis/clip_edit.py and server/mcp.py accept no music at all (neither a path nor an id), so they were left as they are.",
         "QC fix round 1 (2026-11-11): 4-D1 to 4-D7 fixed. A render PC that hands a clip back for its music does so through the queue's usual three attempts before this PC makes it (each attempt fetches the clip's piece again); left as it is, the case needs a damaged install. The music is at -18 LUFS, so at the same slider value a track is 1 to 7 dB quieter than before this round.",
@@ -1560,7 +1560,7 @@
           "id": "V1-D14",
           "date": "2026-11-13",
           "found_by": "Black-box",
-          "summary": "X2. The clip's own language (English for an English clip) can be picked in the dubbing dialog, is promised as clip.en.dubbed.mp4 and then left out without a word; alone, Export never becomes clickable. Checked in the sandbox on the base build (008d69a): exactly the same there (publish.py has always left the source language out). Not from this step, so nothing was changed for it; it goes on the owner's list.",
+          "summary": "X2. The clip's own language (English for an English clip) can be picked in the dubbing dialog, is promised as clip.en.dubbed.mp4 and then left out without a word; alone, Export never becomes clickable. Checked in the sandbox on the base build (4bbe337): exactly the same there (publish.py has always left the source language out). Not from this step, so nothing was changed for it; it goes on the owner's list.",
           "routed_to": "Owner",
           "status": "existing fault, not changed"
         },

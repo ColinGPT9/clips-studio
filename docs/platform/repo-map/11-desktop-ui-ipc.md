@@ -1,6 +1,6 @@
 # Desktop UI, IPC and UI conventions (Clips Kitty, `ui/`)
 
-Repo: `/home/user/clips-studio`, branch `claude/open-platform-w4eh9g` (HEAD `1d13723`). All paths below are repo-relative. "(inferred)" marks conclusions not stated verbatim in the code.
+Repo: `/home/user/clips-studio`, branch `claude/open-platform-w4eh9g` (HEAD `3b5201d`). All paths below are repo-relative. "(inferred)" marks conclusions not stated verbatim in the code.
 
 ## 1. Stack and build
 

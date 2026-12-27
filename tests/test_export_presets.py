@@ -1190,7 +1190,7 @@ def test_a_smaller_copy_aims_under_the_bytes_it_is_given(tmp_path):
     assert got["target_bytes"] == 3_000_000 and got["bytes"] <= 3_000_000
 
 
-# What the smaller copy planned at 843bfa0, before the watchable floor and the
+# What the smaller copy planned at 3cf14da, before the watchable floor and the
 # "fits anyway" rule: it keeps exactly these. (clip), then (size, width,
 # height, video kbps, target reachable) for 95,000,000 bytes.
 SMALLER_COPY_PLANS = [

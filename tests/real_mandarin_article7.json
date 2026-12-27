@@ -26,7 +26,7 @@
     "vad_filter": true,
     "condition_on_previous_text": false,
     "word_timestamps": true,
-    "implementation": "unmodified transcription.transcriber._run from base e21319f0a54b214bf8ef17e8940414671ba219e3",
+    "implementation": "unmodified transcription.transcriber._run from base 7cbb02e691ea743a7b9a9216fde44803296f2610",
     "elapsed_seconds": 25.731,
     "manual_text_or_timing_edits": false
   },
