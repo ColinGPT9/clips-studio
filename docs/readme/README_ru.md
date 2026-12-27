@@ -667,7 +667,8 @@ pull request не нужен. [Как это устроено](../../docs/TRANSL
 [Bahasa Indonesia (индонезийский)](https://github.com/ColinGPT9/clips-studio/issues/57) ·
 [日本語 (японский)](https://github.com/ColinGPT9/clips-studio/issues/58) ·
 [Português (португальский)](https://github.com/ColinGPT9/clips-studio/issues/59) ·
-[Русский](https://github.com/ColinGPT9/clips-studio/issues/60)
+[Русский](https://github.com/ColinGPT9/clips-studio/issues/60) ·
+[Magyar](https://github.com/ColinGPT9/clips-studio/issues/388)
 
 Нужен язык, которого здесь нет? [#61](https://github.com/ColinGPT9/clips-studio/issues/61).
 

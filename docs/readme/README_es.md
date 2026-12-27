@@ -667,7 +667,8 @@ completa**: no hace falta un pull request. [Cómo funciona](../../docs/TRANSLATI
 [Bahasa Indonesia (indonesio)](https://github.com/ColinGPT9/clips-studio/issues/57) ·
 [日本語 (japonés)](https://github.com/ColinGPT9/clips-studio/issues/58) ·
 [Português (portugués)](https://github.com/ColinGPT9/clips-studio/issues/59) ·
-[Русский (ruso)](https://github.com/ColinGPT9/clips-studio/issues/60)
+[Русский (ruso)](https://github.com/ColinGPT9/clips-studio/issues/60) ·
+[Magyar (húngaro)](https://github.com/ColinGPT9/clips-studio/issues/388)
 
 ¿Quieres un idioma que no está aquí? [#61](https://github.com/ColinGPT9/clips-studio/issues/61).
 

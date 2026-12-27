@@ -641,7 +641,8 @@ contributo completo**: non serve alcuna pull request. [Come funziona](../../docs
 [Bahasa Indonesia (indonesiano)](https://github.com/ColinGPT9/clips-studio/issues/57) ·
 [日本語 (giapponese)](https://github.com/ColinGPT9/clips-studio/issues/58) ·
 [Português (portoghese)](https://github.com/ColinGPT9/clips-studio/issues/59) ·
-[Русский (russo)](https://github.com/ColinGPT9/clips-studio/issues/60)
+[Русский (russo)](https://github.com/ColinGPT9/clips-studio/issues/60) ·
+[Magyar (ungherese)](https://github.com/ColinGPT9/clips-studio/issues/388)
 
 Vuoi una lingua che non c'è? [#61](https://github.com/ColinGPT9/clips-studio/issues/61).
 

@@ -34,6 +34,7 @@ Each language has its own issue. Find yours here, or in
 | [日本語 (Japanese)](https://github.com/ColinGPT9/clips-studio/issues/58) | |
 | [Português (Portuguese)](https://github.com/ColinGPT9/clips-studio/issues/59) | |
 | [Русский (Russian)](https://github.com/ColinGPT9/clips-studio/issues/60) | |
+| [Magyar (Hungarian)](https://github.com/ColinGPT9/clips-studio/issues/388) | |
 
 বাংলা (Bengali), Italiano (Italian), 한국어 (Korean), Türkçe (Turkish) and 中文
 (Chinese) were finished by contributors
@@ -50,7 +51,7 @@ long had, so comparing your file with it shows what is missing. Strings added
 to the app since then show in English until someone translates them.
 That is a known gap, not something to report. Italian, Portuguese, Russian,
 Arabic and Chinese have gone further and cover most of those later strings
-too ([#90](https://github.com/ColinGPT9/clips-studio/pull/90),
+too, and so does Hungarian ([#90](https://github.com/ColinGPT9/clips-studio/pull/90),
 [#108](https://github.com/ColinGPT9/clips-studio/pull/108),
 [#109](https://github.com/ColinGPT9/clips-studio/pull/109)); their files are
 the place to look for the newer ones.

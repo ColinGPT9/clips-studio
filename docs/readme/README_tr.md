@@ -677,7 +677,8 @@ kelimeyi bildirmek başlı başına eksiksiz bir katkıdır**: pull request gere
 [Bahasa Indonesia (Endonezce)](https://github.com/ColinGPT9/clips-studio/issues/57) ·
 [日本語 (Japonca)](https://github.com/ColinGPT9/clips-studio/issues/58) ·
 [Português (Portekizce)](https://github.com/ColinGPT9/clips-studio/issues/59) ·
-[Русский (Rusça)](https://github.com/ColinGPT9/clips-studio/issues/60)
+[Русский (Rusça)](https://github.com/ColinGPT9/clips-studio/issues/60) ·
+[Magyar (Macarca)](https://github.com/ColinGPT9/clips-studio/issues/388)
 
 Burada olmayan bir dil mi istiyorsunuz? [#61](https://github.com/ColinGPT9/clips-studio/issues/61).
 

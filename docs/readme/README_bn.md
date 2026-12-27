@@ -658,7 +658,8 @@ Clips Kitty প্রতিদিন এই মেশিনেই ডেভে�
 [Bahasa Indonesia (ইন্দোনেশীয়)](https://github.com/ColinGPT9/clips-studio/issues/57) ·
 [日本語 (জাপানি)](https://github.com/ColinGPT9/clips-studio/issues/58) ·
 [Português (পর্তুগিজ)](https://github.com/ColinGPT9/clips-studio/issues/59) ·
-[Русский (রুশ)](https://github.com/ColinGPT9/clips-studio/issues/60)
+[Русский (রুশ)](https://github.com/ColinGPT9/clips-studio/issues/60) ·
+[Magyar (হাঙ্গেরীয়)](https://github.com/ColinGPT9/clips-studio/issues/388)
 
 এখানে নেই এমন কোনো ভাষা চান? [#61](https://github.com/ColinGPT9/clips-studio/issues/61)।
 

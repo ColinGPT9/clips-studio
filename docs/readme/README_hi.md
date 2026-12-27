@@ -659,7 +659,8 @@ Clips Kitty रोज़ इसी मशीन पर डेवलप और �
 [Bahasa Indonesia (इंडोनेशियाई)](https://github.com/ColinGPT9/clips-studio/issues/57) ·
 [日本語 (जापानी)](https://github.com/ColinGPT9/clips-studio/issues/58) ·
 [Português (पुर्तगाली)](https://github.com/ColinGPT9/clips-studio/issues/59) ·
-[Русский (रूसी)](https://github.com/ColinGPT9/clips-studio/issues/60)
+[Русский (रूसी)](https://github.com/ColinGPT9/clips-studio/issues/60) ·
+[Magyar (हंगेरियन)](https://github.com/ColinGPT9/clips-studio/issues/388)
 
 कोई ऐसी भाषा चाहिए जो यहाँ नहीं है? [#61](https://github.com/ColinGPT9/clips-studio/issues/61)।
 

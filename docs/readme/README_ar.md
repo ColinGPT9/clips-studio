@@ -632,7 +632,8 @@ docker compose run --rm ui npm run typecheck
 [Bahasa Indonesia (الإندونيسية)](https://github.com/ColinGPT9/clips-studio/issues/57) ·
 [日本語 (اليابانية)](https://github.com/ColinGPT9/clips-studio/issues/58) ·
 [Português (البرتغالية)](https://github.com/ColinGPT9/clips-studio/issues/59) ·
-[Русский (الروسية)](https://github.com/ColinGPT9/clips-studio/issues/60)
+[Русский (الروسية)](https://github.com/ColinGPT9/clips-studio/issues/60) ·
+[Magyar (المجرية)](https://github.com/ColinGPT9/clips-studio/issues/388)
 
 هل تريد لغة غير موجودة هنا؟ [#61](https://github.com/ColinGPT9/clips-studio/issues/61).
 

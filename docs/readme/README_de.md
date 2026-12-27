@@ -649,7 +649,8 @@ vollständiger Beitrag**: Kein Pull Request nötig. [So funktioniert es](../../d
 [Bahasa Indonesia (Indonesisch)](https://github.com/ColinGPT9/clips-studio/issues/57) ·
 [日本語 (Japanisch)](https://github.com/ColinGPT9/clips-studio/issues/58) ·
 [Português (Portugiesisch)](https://github.com/ColinGPT9/clips-studio/issues/59) ·
-[Русский (Russisch)](https://github.com/ColinGPT9/clips-studio/issues/60)
+[Русский (Russisch)](https://github.com/ColinGPT9/clips-studio/issues/60) ·
+[Magyar (Ungarisch)](https://github.com/ColinGPT9/clips-studio/issues/388)
 
 Du willst eine Sprache, die hier fehlt? [#61](https://github.com/ColinGPT9/clips-studio/issues/61).
 

@@ -650,7 +650,8 @@ não está terminada. Cada idioma tem a sua própria issue, escrita em inglês e
 [Bahasa Indonesia (indonésio)](https://github.com/ColinGPT9/clips-studio/issues/57) ·
 [日本語 (japonês)](https://github.com/ColinGPT9/clips-studio/issues/58) ·
 [Português (português)](https://github.com/ColinGPT9/clips-studio/issues/59) ·
-[Русский (russo)](https://github.com/ColinGPT9/clips-studio/issues/60)
+[Русский (russo)](https://github.com/ColinGPT9/clips-studio/issues/60) ·
+[Magyar (húngaro)](https://github.com/ColinGPT9/clips-studio/issues/388)
 
 Quer um idioma que não está aqui? [#61](https://github.com/ColinGPT9/clips-studio/issues/61).
 

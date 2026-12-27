@@ -692,7 +692,8 @@ contribution à part entière** : pas besoin de pull request. [Comment ça march
 [Bahasa Indonesia (indonésien)](https://github.com/ColinGPT9/clips-studio/issues/57) ·
 [日本語 (japonais)](https://github.com/ColinGPT9/clips-studio/issues/58) ·
 [Português (portugais)](https://github.com/ColinGPT9/clips-studio/issues/59) ·
-[Русский (russe)](https://github.com/ColinGPT9/clips-studio/issues/60)
+[Русский (russe)](https://github.com/ColinGPT9/clips-studio/issues/60) ·
+[Magyar (hongrois)](https://github.com/ColinGPT9/clips-studio/issues/388)
 
 Vous voulez une langue qui n'est pas dans la liste ? [#61](https://github.com/ColinGPT9/clips-studio/issues/61).
 

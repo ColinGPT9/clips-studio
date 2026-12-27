@@ -654,7 +654,8 @@ pull request. [Cách thực hiện](../../docs/TRANSLATING.md).
 [Bahasa Indonesia (Tiếng Indonesia)](https://github.com/ColinGPT9/clips-studio/issues/57) ·
 [日本語 (Tiếng Nhật)](https://github.com/ColinGPT9/clips-studio/issues/58) ·
 [Português (Tiếng Bồ Đào Nha)](https://github.com/ColinGPT9/clips-studio/issues/59) ·
-[Русский (Tiếng Nga)](https://github.com/ColinGPT9/clips-studio/issues/60)
+[Русский (Tiếng Nga)](https://github.com/ColinGPT9/clips-studio/issues/60) ·
+[Magyar (Tiếng Hungary)](https://github.com/ColinGPT9/clips-studio/issues/388)
 
 Muốn một ngôn ngữ chưa có ở đây? [#61](https://github.com/ColinGPT9/clips-studio/issues/61).
 

@@ -605,7 +605,8 @@ contribution**: no pull request needed. [How it works](docs/TRANSLATING.md).
 [Bahasa Indonesia (Indonesian)](../../issues/57) ·
 [日本語 (Japanese)](../../issues/58) ·
 [Português (Portuguese)](../../issues/59) ·
-[Русский (Russian)](../../issues/60)
+[Русский (Russian)](../../issues/60) ·
+[Magyar (Hungarian)](../../issues/388)
 
 Want a language that isn't here? [#61](../../issues/61).
 

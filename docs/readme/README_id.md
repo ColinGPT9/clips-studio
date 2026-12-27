@@ -641,7 +641,8 @@ kontribusi yang utuh**: tidak perlu pull request. [Cara kerjanya](../../docs/TRA
 [Bahasa Indonesia (Indonesia)](https://github.com/ColinGPT9/clips-studio/issues/57) ·
 [日本語 (Jepang)](https://github.com/ColinGPT9/clips-studio/issues/58) ·
 [Português (Portugis)](https://github.com/ColinGPT9/clips-studio/issues/59) ·
-[Русский (Rusia)](https://github.com/ColinGPT9/clips-studio/issues/60)
+[Русский (Rusia)](https://github.com/ColinGPT9/clips-studio/issues/60) ·
+[Magyar (Hungaria)](https://github.com/ColinGPT9/clips-studio/issues/388)
 
 Ingin bahasa yang belum ada di sini? [#61](https://github.com/ColinGPT9/clips-studio/issues/61).
 

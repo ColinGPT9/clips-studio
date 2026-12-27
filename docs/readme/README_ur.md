@@ -653,7 +653,8 @@ Clips Kitty روزانہ اسی مشین پر بنایا اور آزمایا ج�
 [Bahasa Indonesia (Indonesian)](https://github.com/ColinGPT9/clips-studio/issues/57) ·
 [日本語 (Japanese)](https://github.com/ColinGPT9/clips-studio/issues/58) ·
 [Português (Portuguese)](https://github.com/ColinGPT9/clips-studio/issues/59) ·
-[Русский (Russian)](https://github.com/ColinGPT9/clips-studio/issues/60)
+[Русский (Russian)](https://github.com/ColinGPT9/clips-studio/issues/60) ·
+[Magyar (Hungarian)](https://github.com/ColinGPT9/clips-studio/issues/388)
 
 کوئی ایسی زبان چاہیے جو یہاں نہیں؟ [#61](https://github.com/ColinGPT9/clips-studio/issues/61)۔
 
