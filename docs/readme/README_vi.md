@@ -198,7 +198,7 @@ flowchart TD
     S["Phát hiện và chấm điểm clip<br/>một LLM chấm điểm bản ghi lời thoại cùng các tín hiệu đó<br/>mặc định chạy cục bộ (Ollama), hoặc OpenRouter, đăng nhập bằng OAuth"] --> E
     E["Dựng video<br/>khung 9:16 theo người đang nói (YOLOv8 + TalkNet),<br/>theo quả bóng trong trận đấu, webcam + game cho Gaming / Reaction"] --> C
     C["Phụ đề<br/>khớp từng từ, gắn cứng, chỉnh sửa được hoàn toàn"] --> M
-    M["Đa ngôn ngữ<br/>dịch, làm phụ đề hoặc lồng tiếng sang 19 ngôn ngữ"] --> X
+    M["Đa ngôn ngữ<br/>dịch, làm phụ đề hoặc lồng tiếng sang 20 ngôn ngữ"] --> X
     X["Xuất<br/>thư mục gọn gàng, tên tệp rõ ràng, metadata"] --> P
     P["Đăng<br/>YouTube, TikTok, Instagram: ngay, theo lịch,<br/>hoặc tự động cho kênh đang theo dõi"]
 ```
@@ -319,7 +319,7 @@ hiện, có dự phòng CPU), và LLM chạy trên GPU qua Ollama.
 - **Tiêu đề, mô tả và hashtag bằng AI**, tất cả đều chỉnh sửa được trước khi xuất.
 - **Hồ sơ nhà sáng tạo**: theo thời gian, ứng dụng học về từng nhà sáng tạo để chọn clip và
   đặt tiêu đề tốt hơn. Mọi thứ nằm trên máy tính của bạn, và bạn có thể xem, sửa hoặc xóa sạch.
-- **Đăng đa ngôn ngữ**: 19 ngôn ngữ, có bước xem lại trước khi gắn cứng bất cứ thứ gì.
+- **Đăng đa ngôn ngữ**: 20 ngôn ngữ, có bước xem lại trước khi gắn cứng bất cứ thứ gì.
 - **Lồng tiếng bằng AI**: chuyển văn bản thành giọng nói cục bộ, với các giọng bạn có thể nghe thử
   trước. Tiếng Nhật, tiếng Hàn, tiếng Thái và tiếng Filipino cần ứng dụng giọng nói của riêng bạn
   hoặc một giọng trực tuyến.
@@ -610,14 +610,14 @@ giúp mọi người chọn cấu hình phù hợp.
 
 ## Ngôn ngữ được hỗ trợ
 
-Clip có thể được dịch, làm phụ đề và lồng tiếng sang **19 ngôn ngữ**, và **bản thân giao diện
-cũng đã được dịch sang cả 19 ngôn ngữ**, nên bạn dùng được ứng dụng bằng chính những ngôn ngữ
+Clip có thể được dịch, làm phụ đề và lồng tiếng sang **20 ngôn ngữ**, và **bản thân giao diện
+cũng đã được dịch sang cả 20 ngôn ngữ**, nên bạn dùng được ứng dụng bằng chính những ngôn ngữ
 mà nó đăng bài:
 
 Tiếng Anh · Tiếng Tây Ban Nha · Tiếng Bồ Đào Nha (Brazil) · Tiếng Pháp · Tiếng Đức ·
 Tiếng Hindi · Tiếng Indonesia · Tiếng Nhật · Tiếng Nga · Tiếng Ả Rập · Tiếng Trung (Giản thể) ·
 Tiếng Việt · Tiếng Filipino · Tiếng Thổ Nhĩ Kỳ · Tiếng Urdu · Tiếng Bengali · Tiếng Thái ·
-Tiếng Hàn · Tiếng Ý
+Tiếng Hàn · Tiếng Ý · Tiếng Hungary
 
 Để lồng tiếng Nhật, tiếng Hàn, tiếng Thái hoặc tiếng Filipino, bạn cần ứng dụng giọng nói của
 riêng mình hoặc một giọng trực tuyến: các giọng có sẵn không nói được những tiếng này.
@@ -629,7 +629,7 @@ trong `ui/src/renderer/src/locales/`. Bộ dịch và bộ ghi phụ đề khôn
 
 ### Cần giúp đỡ: người duy trì dự án chỉ nói tiếng Anh
 
-18 trong số 19 bản dịch giao diện đó chưa từng được người nói ngôn ngữ ấy đọc qua. Một nửa
+19 trong số 20 bản dịch giao diện đó chưa từng được người nói ngôn ngữ ấy đọc qua. Một nửa
 trong số đó chưa hoàn thành. Mỗi ngôn ngữ có một issue riêng, viết bằng tiếng Anh và bằng
 chính ngôn ngữ đó, và **chỉ cần báo một từ dịch chưa ổn là đã đóng góp trọn vẹn**: không cần
 pull request. [Cách thực hiện](../../docs/TRANSLATING.md).

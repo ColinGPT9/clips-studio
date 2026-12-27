@@ -97,7 +97,7 @@ flowchart TD
     S["Clip detection and scoring<br/>an LLM scores the transcript with those signals<br/>local (Ollama) by default, or OpenRouter, signed in with OAuth"] --> E
     E["Video editing<br/>9:16 crop on whoever is speaking (YOLOv8 + TalkNet),<br/>on the ball for a match, webcam + game for Gaming / Reaction"] --> C
     C["Captions<br/>word-synced, burned in, fully editable"] --> M
-    M["Multilingual<br/>translate, subtitle or dub into 19 languages"] --> X
+    M["Multilingual<br/>translate, subtitle or dub into 20 languages"] --> X
     X["Export<br/>organized folders, clean filenames, metadata"] --> P
     P["Publishing<br/>YouTube, TikTok, Instagram: now, on a schedule,<br/>or hands-off for a watched channel"]
 ```
@@ -727,8 +727,8 @@ with no resolved creator processes exactly as before.
 
 ## 7. Multilingual publishing
 
-Translation of a finished clip into any of 19 languages. The interface is localized
-into the same 19, so the app is usable in every language it can publish in.
+Translation of a finished clip into any of 20 languages. The interface is localized
+into the same 20, so the app is usable in every language it can publish in.
 
 The order of operations matters: captions are **translated, shown for review, and only
 then** written to `.srt` or burned into video. A creator can read and fix a bad line

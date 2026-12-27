@@ -59,8 +59,8 @@ def translate_metadata(
 # firmly the prompt says not to, so labels are matched by prefix across
 # languages, and anything still unmatched falls back to line order.
 _LABELS = {
-    "title": ("tit", "tít", "titr", "titel", "заголов", "загол", "judul", "شيرة", "عنوان"),
-    "description": ("desc", "descri", "besch", "opis", "описан", "deskripsi", "説明", "وصف"),
+    "title": ("tit", "tít", "titr", "titel", "заголов", "загол", "judul", "cím", "شيرة", "عنوان"),
+    "description": ("desc", "descri", "besch", "opis", "описан", "deskripsi", "leír", "説明", "وصف"),
     "hashtags": ("hash", "tag", "хэш", "タグ", "وسوم"),
 }
 

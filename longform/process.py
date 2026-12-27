@@ -157,7 +157,14 @@ def process_longform(url: str, config: dict, db: StateDB, options: dict) -> None
         return
 
     print(f"[4/4] Rendering {len(candidates)} landscape clip(s) (1920x1080)...")
-    metas = generate_metadata_batch(candidates, segments, video.title, llm)
+    from transcription.transcriber import detected_language
+
+    content_lang = forced_lang if forced_lang != "auto" else detected_language(
+        video.video_id, data_dir / "transcripts"
+    )
+    # In the language the video is spoken in, as the Shorts are (#379).
+    metas = generate_metadata_batch(candidates, segments, video.title, llm,
+                                    **({"language": content_lang} if content_lang != "en" else {}))
     candidates = [replace(c, start=c.start + _NUDGE, end=c.end + _NUDGE) for c in candidates]
 
     clip_dir = (
@@ -173,11 +180,6 @@ def process_longform(url: str, config: dict, db: StateDB, options: dict) -> None
     def _opts_for(candidate, _meta) -> dict:
         return _with_choices(dict(render_opts), choices.get(_window(candidate)))
 
-    from transcription.transcriber import detected_language
-
-    content_lang = forced_lang if forced_lang != "auto" else detected_language(
-        video.video_id, data_dir / "transcripts"
-    )
     workers = max(1, int(config.get("video", {}).get("parallel_renders", 2)))
     done_count = 0
     made = []   # this run's clips, re-rendered ones too, for a match's reels

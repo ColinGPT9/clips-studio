@@ -198,7 +198,7 @@ flowchart TD
     S["Rilevamento e punteggio delle clip<br/>un LLM valuta la trascrizione insieme a quei segnali<br/>in locale (Ollama) per impostazione predefinita, o OpenRouter, con accesso OAuth"] --> E
     E["Montaggio video<br/>ritaglio 9:16 su chi sta parlando (YOLOv8 + TalkNet),<br/>sul pallone in una partita, webcam + gioco per Gaming / Reaction"] --> C
     C["Sottotitoli<br/>sincronizzati parola per parola, impressi, completamente modificabili"] --> M
-    M["Multilingue<br/>traduci, sottotitola o doppia in 19 lingue"] --> X
+    M["Multilingue<br/>traduci, sottotitola o doppia in 20 lingue"] --> X
     X["Esportazione<br/>cartelle ordinate, nomi file puliti, metadati"] --> P
     P["Pubblicazione<br/>YouTube, TikTok, Instagram: subito, in programmazione,<br/>o in automatico per un canale monitorato"]
 ```
@@ -312,7 +312,7 @@ automaticamente, con ripiego sulla CPU), e l'LLM su GPU tramite Ollama.
 - **Titoli, descrizioni e hashtag con IA**, tutti modificabili prima dell'esportazione.
 - **Profili creator**: l'app impara a conoscere ogni creator nel tempo per scegliere e intitolare meglio
   le clip. Tutto resta sul tuo computer, e puoi esaminarlo, correggerlo o cancellarlo.
-- **Pubblicazione multilingue**: 19 lingue, con revisione prima che venga impresso qualsiasi cosa.
+- **Pubblicazione multilingue**: 20 lingue, con revisione prima che venga impresso qualsiasi cosa.
 - **Doppiaggio con IA**: sintesi vocale locale, con voci che puoi ascoltare prima. Per giapponese,
   coreano, thailandese e filippino ti serve una tua app di sintesi vocale o una voce online.
 - **Voce fuori campo**: scrivi un testo nell'editor e viene letto ad alta voce sulla tua clip, con i
@@ -597,13 +597,13 @@ il proprio setup.
 
 ## Lingue supportate
 
-Le clip possono essere tradotte, sottotitolate e doppiate in **19 lingue**, e
-**anche l'interfaccia è tradotta in tutte e 19**, quindi l'app si può usare nelle stesse
+Le clip possono essere tradotte, sottotitolate e doppiate in **20 lingue**, e
+**anche l'interfaccia è tradotta in tutte e 20**, quindi l'app si può usare nelle stesse
 lingue in cui pubblica:
 
 Inglese · Spagnolo · Portoghese (brasiliano) · Francese · Tedesco · Hindi · Indonesiano ·
 Giapponese · Russo · Arabo · Cinese (semplificato) · Vietnamita · Filippino · Turco ·
-Urdu · Bengalese · Thailandese · Coreano · Italiano
+Urdu · Bengalese · Thailandese · Coreano · Italiano · Ungherese
 
 Per doppiare in giapponese, coreano, thailandese o filippino ti serve una tua app di sintesi
 vocale o una voce online: le voci integrate non parlano queste lingue.
@@ -616,7 +616,7 @@ indipendenti dalla lingua.
 
 ### Cercasi aiuto: il manutentore parla solo inglese
 
-18 di quelle 19 traduzioni dell'interfaccia non sono mai state lette da qualcuno che parla
+19 di quelle 20 traduzioni dell'interfaccia non sono mai state lette da qualcuno che parla
 la lingua. La metà non è finita. Ogni lingua ha la sua issue,
 scritta in inglese e in quella lingua, e **segnalare una parola sbagliata è già un
 contributo completo**: non serve alcuna pull request. [Come funziona](../../docs/TRANSLATING.md).

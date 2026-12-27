@@ -18,7 +18,7 @@ from dataclasses import dataclass
 # The app's languages (multilingual/languages.py), as each maker's own
 # language list has them.
 _ALL = ("en", "es", "pt", "fr", "de", "hi", "id", "ja", "ru", "ar", "zh", "vi", "tl", "tr", "ur", "bn", "th", "ko",
-        "it")
+        "it", "hu")
 
 
 def _without(*codes: str) -> tuple[str, ...]:
@@ -68,7 +68,7 @@ _HEYGEN = {"default_voice": "nadine", "ask": "pcm", "part_chars": 4800, "times":
 MICROSOFT = "microsoft/mai-voice-2.1"
 MICROSOFT_PLACES = {"en": "en-US", "es": "es-MX", "pt": "pt-BR", "fr": "fr-FR", "de": "de-DE", "hi": "hi-IN",
                     "id": "id-ID", "ru": "ru-RU", "zh": "zh-CN", "vi": "vi-VN", "tr": "tr-TR", "th": "th-TH",
-                    "ko": "ko-KR", "it": "it-IT"}
+                    "ko": "ko-KR", "it": "it-IT", "hu": "hu-HU"}
 
 MODELS: tuple[Model, ...] = (
     Model("google/gemini-3.8-flash-tts", "Gemini 3.8 Flash", _without("ur"), "Kore", "wav", 1500,
@@ -80,7 +80,7 @@ MODELS: tuple[Model, ...] = (
     Model(MICROSOFT, "Microsoft MAI Voice", tuple(MICROSOFT_PLACES), "", "mp3", 3000,
           _CHECK.format("Microsoft"),
           speed=(0.5, 2.0), max_seconds=600),
-    Model("x-ai/grok-voice-tts-1.0", "Grok Voice", _without("tl", "ur", "th"), "eve", "mp3", 4800,
+    Model("x-ai/grok-voice-tts-1.0", "Grok Voice", _without("tl", "ur", "th", "hu"), "eve", "mp3", 4800,
           _CHECK.format("xAI"), speed=(0.7, 1.5), times=True, option=("xai", "language"),
           language_codes=(("es", "es-MX"), ("pt", "pt-BR"), ("ar", "ar-SA"))),
     Model("heygen/heygen-voice-1-turbo", "HeyGen Voice Turbo", licence_note=_CHECK.format("HeyGen"), **_HEYGEN),

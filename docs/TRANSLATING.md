@@ -2,7 +2,7 @@
 
 **The person who wrote this app only speaks English.**
 
-Clips Kitty ships in 19 languages, and the maintainer cannot tell whether 18
+Clips Kitty ships in 20 languages, and the maintainer cannot tell whether 19
 of them read naturally, use the right words for video editing, or make sense to
 somebody who actually speaks the language. Machine translation gets the meaning
 across and still sounds wrong, and there is no way to notice that from the

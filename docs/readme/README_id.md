@@ -198,7 +198,7 @@ flowchart TD
     S["Deteksi dan penilaian klip<br/>LLM menilai transkrip bersama sinyal-sinyal itu<br/>lokal (Ollama) secara bawaan, atau OpenRouter, masuk dengan OAuth"] --> E
     E["Penyuntingan video<br/>crop 9:16 pada siapa pun yang sedang bicara (YOLOv8 + TalkNet),<br/>pada bola untuk pertandingan, webcam + game untuk Gaming / Reaction"] --> C
     C["Caption<br/>sinkron per kata, ditanamkan, bisa diedit sepenuhnya"] --> M
-    M["Multibahasa<br/>terjemahkan, beri subtitle, atau dubbing ke 19 bahasa"] --> X
+    M["Multibahasa<br/>terjemahkan, beri subtitle, atau dubbing ke 20 bahasa"] --> X
     X["Ekspor<br/>folder rapi, nama file bersih, metadata"] --> P
     P["Publikasi<br/>YouTube, TikTok, Instagram: sekarang, terjadwal,<br/>atau otomatis untuk channel yang dipantau"]
 ```
@@ -312,7 +312,7 @@ otomatis, dengan CPU sebagai cadangan), dan LLM di GPU melalui Ollama.
 - **Judul, deskripsi, dan tagar dari AI**, semuanya bisa diedit sebelum ekspor.
 - **Profil Kreator**: aplikasi ini mempelajari setiap kreator dari waktu ke waktu agar makin pandai memilih dan memberi judul
   klip. Semuanya tetap di komputermu, dan kamu bisa memeriksa, mengoreksi, atau menghapusnya.
-- **Publikasi multibahasa**: 19 bahasa, dengan peninjauan sebelum apa pun ditanamkan.
+- **Publikasi multibahasa**: 20 bahasa, dengan peninjauan sebelum apa pun ditanamkan.
 - **Dubbing AI**: text-to-speech lokal, dengan suara yang bisa kamu dengarkan dulu. Untuk bahasa
   Jepang, Korea, Thai, dan Filipino, kamu perlu aplikasi suara milikmu sendiri atau suara online.
 - **Voice-over**: ketik naskah di editor, lalu naskah itu dibacakan di klipmu, dengan caption yang pas
@@ -597,13 +597,13 @@ spesifikasi setup mereka.
 
 ## Bahasa yang didukung
 
-Klip bisa diterjemahkan, diberi subtitle, dan di-dubbing ke **19 bahasa**, dan
+Klip bisa diterjemahkan, diberi subtitle, dan di-dubbing ke **20 bahasa**, dan
 **antarmukanya sendiri juga sudah diterjemahkan ke ke-19 bahasa itu**, jadi aplikasinya bisa dipakai dalam
 bahasa-bahasa yang sama dengan bahasa publikasinya:
 
 Inggris · Spanyol · Portugis (Brasil) · Prancis · Jerman · Hindi · Indonesia ·
 Jepang · Rusia · Arab · Mandarin (Sederhana) · Vietnam · Filipino · Turki ·
-Urdu · Bengali · Thai · Korea · Italia
+Urdu · Bengali · Thai · Korea · Italia · Hungaria
 
 Dubbing ke bahasa Jepang, Korea, Thai, dan Filipino perlu aplikasi suara milikmu sendiri atau suara
 online: suara bawaannya tidak bisa berbicara dalam bahasa-bahasa itu.
@@ -616,7 +616,7 @@ tidak bergantung pada bahasa tertentu.
 
 ### Butuh bantuan: pengelola proyek hanya bisa berbahasa Inggris
 
-18 dari 19 terjemahan antarmuka itu belum pernah dibaca oleh orang yang menguasai
+19 dari 20 terjemahan antarmuka itu belum pernah dibaca oleh orang yang menguasai
 bahasanya. Separuhnya belum selesai. Setiap bahasa punya issue sendiri,
 ditulis dalam bahasa Inggris dan dalam bahasa tersebut, dan **melaporkan satu kata yang buruk saja sudah merupakan
 kontribusi yang utuh**: tidak perlu pull request. [Cara kerjanya](../../docs/TRANSLATING.md).

@@ -668,10 +668,13 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
     print(f"      Writing titles & hashtags for {len(candidates)} clip(s) (batched)...")
     # A sport's own rules for its clips' titles (basketball: which player to name).
     title_rules = getattr(sport_profile, "title_rules", None) if sport_profile is not None else None
+    # In the language the video is spoken in, not always English (#379).
+    spoken = {"language": content_lang} if content_lang != "en" else {}
     metas = generate_metadata_batch(
         candidates, segments, video.title, llm,
         creator_context=(creator_ctx.summary if creator_ctx else ""),
         **({"rules": title_rules()} if title_rules is not None else {}),
+        **spoken,
     )
     if whole:
         for meta in metas:
@@ -682,7 +685,7 @@ def process_video(url: str, config: dict, db: StateDB, force: bool = False) -> l
     if check_titles is not None:
         metas = check_titles(candidates, metas, lambda clips, rules: generate_metadata_batch(
             clips, segments, video.title, llm,
-            creator_context=(creator_ctx.summary if creator_ctx else ""), rules=rules))
+            creator_context=(creator_ctx.summary if creator_ctx else ""), rules=rules, **spoken))
 
     # Hashtags the request insisted on (chat: "put #creatorname on all of
     # them"). Appended after generation rather than asked of the model: a

@@ -178,7 +178,7 @@ flowchart TD
     S["Clip detection and scoring<br/>an LLM scores the transcript with those signals<br/>local (Ollama) by default, or OpenRouter, signed in with OAuth"] --> E
     E["Video editing<br/>9:16 crop on whoever is speaking (YOLOv8 + TalkNet),<br/>on the ball for a match, webcam + game for Gaming / Reaction"] --> C
     C["Captions<br/>word-synced, burned in, fully editable"] --> M
-    M["Multilingual<br/>translate, subtitle or dub into 19 languages"] --> X
+    M["Multilingual<br/>translate, subtitle or dub into 20 languages"] --> X
     X["Export<br/>organized folders, clean filenames, metadata"] --> P
     P["Publishing<br/>YouTube, TikTok, Instagram: now, on a schedule,<br/>or hands-off for a watched channel"]
 ```
@@ -296,7 +296,7 @@ with CPU fallback), and the LLM on GPU through Ollama.
 - **AI titles, descriptions, and hashtags**, all editable before export.
 - **Creator Profiles**: the app learns each creator over time to pick and title clips
   better. Everything stays on your computer, and you can inspect, correct, or wipe it.
-- **Multilingual publishing**: 19 languages, with review before anything is burned.
+- **Multilingual publishing**: 20 languages, with review before anything is burned.
 - **AI dubbing**: local text-to-speech, with voices you can listen to first. Japanese, Korean,
   Thai and Filipino need your own voice app or an online voice.
 - **Voice-overs**: type a script in the editor and it's spoken under your clip, with captions
@@ -563,13 +563,13 @@ their setup.
 
 ## Supported languages
 
-Clips can be translated, subtitled, and dubbed into **19 languages**, and the
-**interface itself is translated into all 19 too**, so the app is usable in the same
+Clips can be translated, subtitled, and dubbed into **20 languages**, and the
+**interface itself is translated into all 20 too**, so the app is usable in the same
 languages it publishes in:
 
 English · Spanish · Portuguese (Brazilian) · French · German · Hindi · Indonesian ·
 Japanese · Russian · Arabic · Chinese (Simplified) · Vietnamese · Filipino · Turkish ·
-Urdu · Bengali · Thai · Korean · Italian
+Urdu · Bengali · Thai · Korean · Italian · Hungarian
 
 Dubs in Japanese, Korean, Thai and Filipino need your own voice app or an online voice: the
 built-in voices don't speak them.
@@ -580,7 +580,7 @@ language-agnostic.
 
 ### Help wanted: the maintainer only speaks English
 
-18 of those 19 interface translations have never been read by somebody who speaks
+19 of those 20 interface translations have never been read by somebody who speaks
 the language. Half of them aren't finished. Every language has its own issue,
 written in English and in that language, and **reporting a bad word is a complete
 contribution**: no pull request needed. [How it works](docs/TRANSLATING.md).

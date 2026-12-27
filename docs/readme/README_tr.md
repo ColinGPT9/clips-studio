@@ -203,7 +203,7 @@ flowchart TD
     S["Klip tespiti ve puanlama<br/>bir LLM transkripti bu sinyallerle birlikte puanlar<br/>varsayılan olarak yerel (Ollama) ya da OAuth ile giriş yapılmış OpenRouter"] --> E
     E["Video düzenleme<br/>konuşan kişiye 9:16 kırpma (YOLOv8 + TalkNet),<br/>maçta topa, Gaming / Reaction için webcam + oyun"] --> C
     C["Altyazılar<br/>kelimelerle senkronize, videoya gömülü, tamamen düzenlenebilir"] --> M
-    M["Çok dillilik<br/>19 dile çeviri, altyazı veya dublaj"] --> X
+    M["Çok dillilik<br/>20 dile çeviri, altyazı veya dublaj"] --> X
     X["Dışa aktarma<br/>düzenli klasörler, temiz dosya adları, meta veriler"] --> P
     P["Yayınlama<br/>YouTube, TikTok, Instagram: hemen, zamanlanmış,<br/>ya da izlenen bir kanal için tamamen otomatik"]
 ```
@@ -332,7 +332,7 @@ CPU yedeğiyle) ve Ollama üzerinden GPU'da çalışan LLM.
 - **İçerik üreticisi profilleri**: uygulama zamanla her içerik üreticisini tanır ve
   klipleri daha iyi seçip daha iyi başlıklandırır. Her şey bilgisayarınızda kalır;
   inceleyebilir, düzeltebilir ya da silebilirsiniz.
-- **Çok dilli yayınlama**: 19 dil; videoya gömülmeden önce inceleme imkânıyla.
+- **Çok dilli yayınlama**: 20 dil; videoya gömülmeden önce inceleme imkânıyla.
 - **Yapay zekâ dublajı**: sesleri önceden dinleyebileceğiniz yerel metin okuma. Japonca,
   Korece, Tayca ve Filipince için kendi ses uygulamanız ya da çevrimiçi bir ses gerekir.
 - **Seslendirme**: düzenleyicide bir metin yazın; metin klibinizde sesli okunur,
@@ -633,13 +633,13 @@ yardımcı olur.
 
 ## Desteklenen diller
 
-Klipler **19 dile** çevrilebilir, altyazılanabilir ve dublajlanabilir; **arayüzün kendisi
-de 19 dilin hepsine çevrildi**, yani uygulamayı yayın yaptığı dillerin aynısında
+Klipler **20 dile** çevrilebilir, altyazılanabilir ve dublajlanabilir; **arayüzün kendisi
+de 20 dilin hepsine çevrildi**, yani uygulamayı yayın yaptığı dillerin aynısında
 kullanabilirsiniz:
 
 İngilizce · İspanyolca · Portekizce (Brezilya) · Fransızca · Almanca · Hintçe · Endonezce ·
 Japonca · Rusça · Arapça · Çince (Basitleştirilmiş) · Vietnamca · Filipince · Türkçe ·
-Urduca · Bengalce · Tayca · Korece · İtalyanca
+Urduca · Bengalce · Tayca · Korece · İtalyanca · Macarca
 
 Japonca, Korece, Tayca ve Filipince dublaj için kendi ses uygulamanız ya da çevrimiçi bir ses
 gerekir: yerleşik sesler bu dilleri konuşmaz.
@@ -652,7 +652,7 @@ yazıcı dilden bağımsızdır.
 
 ### Yardım aranıyor: geliştirici yalnızca İngilizce biliyor
 
-Bu 19 arayüz çevirisinin 18'i, o dili konuşan biri tarafından hiç okunmadı. Yarısı henüz
+Bu 20 arayüz çevirisinin 19'u, o dili konuşan biri tarafından hiç okunmadı. Yarısı henüz
 bitmedi. Her dilin İngilizce ve o dilde yazılmış kendi konusu (issue) var ve **kötü bir
 kelimeyi bildirmek başlı başına eksiksiz bir katkıdır**: pull request gerekmez.
 [Nasıl işler](../../docs/TRANSLATING.md).

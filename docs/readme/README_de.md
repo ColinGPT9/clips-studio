@@ -199,7 +199,7 @@ flowchart TD
     S["Clip-Erkennung und Bewertung<br/>ein LLM bewertet das Transkript mit diesen Signalen<br/>standardmäßig lokal (Ollama) oder über OpenRouter, angemeldet per OAuth"] --> E
     E["Videobearbeitung<br/>9:16-Zuschnitt auf die Person, die gerade spricht (YOLOv8 + TalkNet),<br/>auf den Ball bei einem Spiel, Webcam + Spiel bei Gaming / Reaction"] --> C
     C["Untertitel<br/>wortgenau, eingebrannt, voll bearbeitbar"] --> M
-    M["Mehrsprachig<br/>in 19 Sprachen übersetzen, untertiteln oder synchronisieren"] --> X
+    M["Mehrsprachig<br/>in 20 Sprachen übersetzen, untertiteln oder synchronisieren"] --> X
     X["Export<br/>geordnete Ordner, saubere Dateinamen, Metadaten"] --> P
     P["Veröffentlichen<br/>YouTube, TikTok, Instagram: sofort, nach Zeitplan<br/>oder automatisch für einen beobachteten Kanal"]
 ```
@@ -316,7 +316,7 @@ erkannt, mit CPU als Rückfall) und das LLM auf der GPU über Ollama.
 - **KI-Titel, -Beschreibungen und -Hashtags**, alle vor dem Export bearbeitbar.
 - **Creator-Profile**: Die App lernt jeden Creator mit der Zeit kennen, um Clips besser auszuwählen
   und zu betiteln. Alles bleibt auf deinem Computer, und du kannst es einsehen, korrigieren oder löschen.
-- **Mehrsprachiges Veröffentlichen**: 19 Sprachen, mit Prüfung, bevor irgendetwas eingebrannt wird.
+- **Mehrsprachiges Veröffentlichen**: 20 Sprachen, mit Prüfung, bevor irgendetwas eingebrannt wird.
 - **KI-Synchronisation**: lokale Sprachsynthese mit Stimmen, die du vorher anhören kannst. Für
   Japanisch, Koreanisch, Thai und Filipino brauchst du eine eigene Stimmen-App oder eine Online-Stimme.
 - **Voice-over**: Tipp im Editor ein Skript ein, und es wird zu deinem Clip gesprochen, mit
@@ -605,13 +605,13 @@ ihr Setup richtig zu dimensionieren.
 
 ## Unterstützte Sprachen
 
-Clips lassen sich in **19 Sprachen** übersetzen, untertiteln und synchronisieren, und
-**auch die Oberfläche selbst ist in alle 19 übersetzt**, damit du die App in denselben
+Clips lassen sich in **20 Sprachen** übersetzen, untertiteln und synchronisieren, und
+**auch die Oberfläche selbst ist in alle 20 übersetzt**, damit du die App in denselben
 Sprachen nutzen kannst, in denen sie veröffentlicht:
 
 Englisch · Spanisch · Portugiesisch (brasilianisch) · Französisch · Deutsch · Hindi · Indonesisch ·
 Japanisch · Russisch · Arabisch · Chinesisch (vereinfacht) · Vietnamesisch · Filipino · Türkisch ·
-Urdu · Bengalisch · Thai · Koreanisch · Italienisch
+Urdu · Bengalisch · Thai · Koreanisch · Italienisch · Ungarisch
 
 Um auf Japanisch, Koreanisch, Thai oder Filipino zu synchronisieren, brauchst du eine eigene
 Stimmen-App oder eine Online-Stimme: Die eingebauten Stimmen sprechen diese Sprachen nicht.
@@ -624,7 +624,7 @@ sprachunabhängig.
 
 ### Hilfe gesucht: Der Maintainer spricht nur Englisch
 
-18 dieser 19 Oberflächen-Übersetzungen hat noch nie jemand gelesen, der die Sprache
+19 dieser 20 Oberflächen-Übersetzungen hat noch nie jemand gelesen, der die Sprache
 spricht. Die Hälfte davon ist nicht fertig. Jede Sprache hat ein eigenes Issue,
 geschrieben auf Englisch und in der jeweiligen Sprache, und **ein falsches Wort zu melden ist ein
 vollständiger Beitrag**: Kein Pull Request nötig. [So funktioniert es](../../docs/TRANSLATING.md).

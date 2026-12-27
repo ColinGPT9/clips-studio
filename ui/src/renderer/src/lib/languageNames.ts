@@ -37,7 +37,8 @@ export const LANGUAGE_NAMES: Record<string, [string, string]> = {
   bn: ['Bengali', 'বাংলা'],
   th: ['Thai', 'ไทย'],
   ko: ['Korean', '한국어'],
-  it: ['Italian', 'Italiano']
+  it: ['Italian', 'Italiano'],
+  hu: ['Hungarian', 'Magyar']
 }
 
 /** First strong isolate and pop directional isolate. */

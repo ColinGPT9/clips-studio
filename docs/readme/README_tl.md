@@ -206,7 +206,7 @@ flowchart TD
     S["Paghahanap at pag-score ng clip<br/>sine-score ng LLM ang transcript kasama ang mga signal na iyon<br/>local (Ollama) bilang default, o OpenRouter, naka-sign in gamit ang OAuth"] --> E
     E["Pag-edit ng video<br/>9:16 na crop sa kung sino ang nagsasalita (YOLOv8 + TalkNet),<br/>sa bola para sa laro, webcam + game para sa Gaming / Reaction"] --> C
     C["Captions<br/>sabay sa bawat salita, naka-burn in, buong nae-edit"] --> M
-    M["Maraming wika<br/>isalin, lagyan ng subtitle o i-dub sa 19 na wika"] --> X
+    M["Maraming wika<br/>isalin, lagyan ng subtitle o i-dub sa 20 na wika"] --> X
     X["Export<br/>maayos na folder, malinis na filename, metadata"] --> P
     P["Pag-publish<br/>YouTube, TikTok, Instagram: ngayon, naka-schedule,<br/>o automatic para sa binabantayang channel"]
 ```
@@ -336,7 +336,7 @@ nade-detect, at may CPU fallback), at ang LLM sa GPU sa pamamagitan ng Ollama.
 - **Creator Profiles**: natututunan ng app ang bawat creator sa paglipas ng panahon para
   mas mahusay na makapili at makapagbigay ng title sa clips. Nananatili ang lahat sa
   computer mo, at puwede mo itong tingnan, itama o burahin.
-- **Pag-publish sa maraming wika**: 19 na wika, may review bago may ma-burn.
+- **Pag-publish sa maraming wika**: 20 na wika, may review bago may ma-burn.
 - **AI dubbing**: local na text-to-speech, na may mga boses na puwede mo munang pakinggan. Para sa
   Filipino, pati sa Hapon, Koreano at Thai, kailangan mo ng sarili mong voice app o ng online na
   boses.
@@ -635,13 +635,13 @@ para malaman kung anong setup ang kailangan nila.
 
 ## Mga suportadong wika
 
-Puwedeng isalin, lagyan ng subtitle, at i-dub ang clips sa **19 na wika**, at **naisalin din
-ang interface mismo sa lahat ng 19**, kaya magagamit ang app sa parehong mga wikang
+Puwedeng isalin, lagyan ng subtitle, at i-dub ang clips sa **20 na wika**, at **naisalin din
+ang interface mismo sa lahat ng 20**, kaya magagamit ang app sa parehong mga wikang
 pinagpa-publish-an nito:
 
 Ingles · Espanyol · Portuges (Brazil) · Pranses · Aleman · Hindi · Indonesian ·
 Hapon · Ruso · Arabe · Tsino (Simplified) · Vietnamese · Filipino · Turko ·
-Urdu · Bengali · Thai · Koreano · Italyano
+Urdu · Bengali · Thai · Koreano · Italyano · Hungaryo
 
 Para mag-dub sa Filipino, Hapon, Koreano o Thai, kailangan mo ng sarili mong voice app o ng
 online na boses: hindi nagsasalita ng mga wikang ito ang mga boses na kasama na sa app.
@@ -654,7 +654,7 @@ writer.
 
 ### Kailangan ng tulong: English lang ang alam ng maintainer
 
-18 sa 19 na salin ng interface ang hindi pa nababasa ng taong nagsasalita ng wikang iyon.
+19 sa 20 na salin ng interface ang hindi pa nababasa ng taong nagsasalita ng wikang iyon.
 Hindi pa tapos ang kalahati sa mga ito. May sariling issue ang bawat wika, nakasulat sa
 English at sa wikang iyon, at **ang pag-report ng isang maling salita ay buong
 kontribusyon na**: hindi kailangan ng pull request. [Paano ito gumagana](../../docs/TRANSLATING.md).

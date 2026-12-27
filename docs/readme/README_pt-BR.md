@@ -202,7 +202,7 @@ flowchart TD
     S["Detecção e pontuação de clipes<br/>um LLM pontua a transcrição com esses sinais<br/>local (Ollama) por padrão, ou OpenRouter, com login via OAuth"] --> E
     E["Edição de vídeo<br/>recorte 9:16 em quem estiver falando (YOLOv8 + TalkNet),<br/>na bola numa partida, webcam + jogo no Gaming / Reaction"] --> C
     C["Legendas<br/>sincronizadas por palavra, gravadas no vídeo, totalmente editáveis"] --> M
-    M["Multilíngue<br/>traduza, legende ou duble em 19 idiomas"] --> X
+    M["Multilíngue<br/>traduza, legende ou duble em 20 idiomas"] --> X
     X["Exportação<br/>pastas organizadas, nomes de arquivo limpos, metadados"] --> P
     P["Publicação<br/>YouTube, TikTok, Instagram: agora, agendado<br/>ou sem intervenção para um canal monitorado"]
 ```
@@ -320,7 +320,7 @@ automaticamente, com CPU como alternativa) e o LLM na GPU através do Ollama.
 - **Títulos, descrições e hashtags com IA**, todos editáveis antes de exportar.
 - **Perfis de Criador**: o app aprende sobre cada criador com o tempo para escolher e dar títulos
   melhores aos clipes. Tudo fica no seu computador, e você pode inspecionar, corrigir ou apagar.
-- **Publicação multilíngue**: 19 idiomas, com revisão antes de qualquer coisa ser gravada no vídeo.
+- **Publicação multilíngue**: 20 idiomas, com revisão antes de qualquer coisa ser gravada no vídeo.
 - **Dublagem com IA**: conversão de texto em fala local, com vozes que você pode ouvir antes. Para
   japonês, coreano, tailandês e filipino, você precisa do seu próprio app de voz ou de uma voz online.
 - **Narração**: digite um roteiro no editor e ele é narrado por cima do seu clipe, com legendas
@@ -607,13 +607,13 @@ dimensionar a própria configuração.
 
 ## Idiomas suportados
 
-Os clipes podem ser traduzidos, legendados e dublados em **19 idiomas**, e a **própria interface
-também está traduzida para todos os 19**, então o app pode ser usado nos mesmos idiomas em que
+Os clipes podem ser traduzidos, legendados e dublados em **20 idiomas**, e a **própria interface
+também está traduzida para todos os 20**, então o app pode ser usado nos mesmos idiomas em que
 publica:
 
 Inglês · Espanhol · Português (Brasil) · Francês · Alemão · Hindi · Indonésio ·
 Japonês · Russo · Árabe · Chinês (Simplificado) · Vietnamita · Filipino · Turco ·
-Urdu · Bengali · Tailandês · Coreano · Italiano
+Urdu · Bengali · Tailandês · Coreano · Italiano · Húngaro
 
 Para dublar em japonês, coreano, tailandês ou filipino, você precisa do seu próprio app de voz
 ou de uma voz online: as vozes que já vêm no app não falam esses idiomas.
@@ -625,7 +625,7 @@ Adicionar um idioma é uma linha em `multilingual/languages.py` mais um arquivo 
 
 ### Precisa-se de ajuda: o mantenedor só fala inglês
 
-18 dessas 19 traduções da interface nunca foram lidas por alguém que fale o idioma. Metade delas
+19 dessas 20 traduções da interface nunca foram lidas por alguém que fale o idioma. Metade delas
 não está terminada. Cada idioma tem a sua própria issue, escrita em inglês e no próprio idioma, e
 **relatar uma palavra ruim já é uma contribuição completa**: não precisa de pull request.
 [Como funciona](../../docs/TRANSLATING.md).

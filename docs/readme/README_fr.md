@@ -208,7 +208,7 @@ flowchart TD
     S["Détection et notation des clips<br/>un LLM note la transcription avec ces signaux<br/>en local (Ollama) par défaut, ou OpenRouter, connecté via OAuth"] --> E
     E["Montage vidéo<br/>recadrage 9:16 sur la personne qui parle (YOLOv8 + TalkNet),<br/>sur le ballon pendant un match, webcam + jeu en Gaming / Reaction"] --> C
     C["Sous-titres<br/>synchronisés au mot, incrustés, entièrement modifiables"] --> M
-    M["Multilingue<br/>traduction, sous-titrage ou doublage en 19 langues"] --> X
+    M["Multilingue<br/>traduction, sous-titrage ou doublage en 20 langues"] --> X
     X["Export<br/>dossiers organisés, noms de fichiers propres, métadonnées"] --> P
     P["Publication<br/>YouTube, TikTok, Instagram : maintenant, programmée,<br/>ou automatique pour une chaîne surveillée"]
 ```
@@ -340,7 +340,7 @@ automatiquement, avec repli sur le CPU), et le LLM sur le GPU via Ollama.
 - **Profils de créateur** : l'application apprend à connaître chaque créateur au fil du
   temps pour mieux choisir et titrer les clips. Tout reste sur votre ordinateur, et vous
   pouvez le consulter, le corriger ou l'effacer.
-- **Publication multilingue** : 19 langues, avec relecture avant toute incrustation.
+- **Publication multilingue** : 20 langues, avec relecture avant toute incrustation.
 - **Doublage par IA** : synthèse vocale locale, avec des voix à écouter avant de choisir. Pour le
   japonais, le coréen, le thaï et le filipino, il faut votre propre application de synthèse
   vocale ou une voix en ligne.
@@ -648,13 +648,13 @@ tout le monde à dimensionner sa configuration.
 
 ## Langues prises en charge
 
-Les clips peuvent être traduits, sous-titrés et doublés dans **19 langues**, et
-**l'interface elle-même est aussi traduite dans les 19**, si bien que l'application est
+Les clips peuvent être traduits, sous-titrés et doublés dans **20 langues**, et
+**l'interface elle-même est aussi traduite dans les 20**, si bien que l'application est
 utilisable dans les mêmes langues que celles dans lesquelles elle publie :
 
 Anglais · Espagnol · Portugais (Brésil) · Français · Allemand · Hindi · Indonésien ·
 Japonais · Russe · Arabe · Chinois (simplifié) · Vietnamien · Filipino · Turc ·
-Ourdou · Bengali · Thaï · Coréen · Italien
+Ourdou · Bengali · Thaï · Coréen · Italien · Hongrois
 
 Pour doubler en japonais, en coréen, en thaï ou en filipino, il faut votre propre application
 de synthèse vocale ou une voix en ligne : les voix intégrées ne parlent pas ces langues.
@@ -667,7 +667,7 @@ sont indépendants de la langue.
 
 ### Appel à l'aide : le mainteneur ne parle qu'anglais
 
-18 de ces 19 traductions de l'interface n'ont jamais été relues par quelqu'un qui parle
+19 de ces 20 traductions de l'interface n'ont jamais été relues par quelqu'un qui parle
 la langue. La moitié ne sont pas terminées. Chaque langue a son propre ticket, rédigé en
 anglais et dans la langue concernée, et **signaler un mot mal traduit est une
 contribution à part entière** : pas besoin de pull request. [Comment ça marche](../../docs/TRANSLATING.md).

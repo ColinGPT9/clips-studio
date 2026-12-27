@@ -15,6 +15,7 @@ import de from '../locales/de.json'
 import es from '../locales/es.json'
 import fr from '../locales/fr.json'
 import hi from '../locales/hi.json'
+import hu from '../locales/hu.json'
 import id from '../locales/id.json'
 import it from '../locales/it.json'
 import ja from '../locales/ja.json'
@@ -30,7 +31,7 @@ import zh from '../locales/zh.json'
 import { languageLabel as labelIn, sortByShown } from './languageNames'
 
 const LOCALES: Record<string, Record<string, string>> = {
-  es, pt, hi, id, ja, ar, ru, de, fr, zh, vi, tl, tr, ur, bn, th, ko, it
+  es, pt, hi, id, ja, ar, ru, de, fr, zh, vi, tl, tr, ur, bn, th, ko, it, hu
 }
 
 export { LANGUAGE_NAMES } from './languageNames'

@@ -895,7 +895,7 @@ refused: the original words are never saved as a translation.
 }
 ```
 
-19 languages. `caption_font` is non-null where burned captions need a specific
+20 languages. `caption_font` is non-null where burned captions need a specific
 font for the script. Chinese gets Microsoft YaHei, Hindi gets Nirmala UI,
 because the default Latin fonts render those as empty boxes, permanently, in
 the video.

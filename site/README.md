@@ -59,7 +59,7 @@ local language model reading the transcript alongside loudness, laughter-shaped
 bursts, scene cuts and on-screen reactions, reframes to 9:16 with pose tracking
 and active-speaker detection so whoever is talking stays in shot, then burns in
 word-synced captions and writes the titles. It also translates, subtitles and
-dubs into 19 languages.
+dubs into 20 languages.
 
 Good at: IRL, just chatting, podcasts, vlogs and interviews. Not yet good at:
 gaming, split-screen and reaction footage.

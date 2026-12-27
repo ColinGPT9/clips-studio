@@ -151,7 +151,7 @@ Clips Kitty has a voice of its own. It speaks when you dub a clip into another l
 
 ### The built-in voice
 
-The built-in voice speaks English, Spanish, French, Hindi, Italian and Portuguese, with several voices for most of them. For the other dubbing languages (Arabic, Bengali, Chinese, German, Indonesian, Russian, Turkish, Urdu and Vietnamese), Clips Kitty uses the dubbing voices it has always had. The first six languages list these older voices too, below the new ones: they have **low**, **medium** or **high** after their name. An older voice is downloaded the first time it speaks (about 60 MB); after that it needs no internet either.
+The built-in voice speaks English, Spanish, French, Hindi, Italian and Portuguese, with several voices for most of them. For the other dubbing languages (Arabic, Bengali, Chinese, German, Hungarian, Indonesian, Russian, Turkish, Urdu and Vietnamese), Clips Kitty uses the dubbing voices it has always had. The first six languages list these older voices too, below the new ones: they have **low**, **medium** or **high** after their name. An older voice is downloaded the first time it speaks (about 60 MB); after that it needs no internet either.
 
 The new voices may be used in videos that earn money. For the older ones, Clips Kitty can't tell.
 
@@ -204,7 +204,7 @@ With one OpenRouter key you can pick voices from several makers: Google (Gemini)
 Good to know:
 
 - **The free one, HeyGen Voice Turbo (free),** is for trying things out. OpenRouter lets you send a small number of free requests a day, and each line of a voice-over or sentence of a dub uses one, so it's enough for a few short ones. It is not for videos that earn money.
-- **Languages:** ElevenLabs v3 speaks all 19 languages Clips Kitty offers, the others a few less. If a voice maker doesn't speak a language, the card says so, and a dub into it is not made.
+- **Languages:** ElevenLabs v3 speaks all 20 languages Clips Kitty offers, the others a few less. If a voice maker doesn't speak a language, the card says so, and a dub into it is not made.
 - **Speed:** Gemini and HeyGen have no speed setting, so they speak at 1x. The others each have a range, and a speed outside it uses the nearest one.
 - **If OpenRouter stops offering a voice maker,** it leaves the list. If it was yours, Clips Kitty says so and speaks with nothing else until you pick another.
 - The built-in voice never speaks in OpenRouter's place. If the key is refused, your credits run out or you're offline, Clips Kitty says so and adds nothing. Press **Try again** beside the message (or **Make voice-over**) to make it once more, with the words and the voice as they are in the pane then. With a paid voice that uses credits again.
@@ -313,7 +313,7 @@ With only YouTube's direct upload turned on, **Publish** works too and the windo
 
 Subtitles and dubbing are made inside the editor, next to its captions. With a clip open, go to **Captions** in the editor's Library and click **Translate** (below **Auto captions**). There is nothing for them at the top of the Editor page any more.
 
-- Tick the languages you want (19 of them, each in its own name, for example **Español**). A language that already has a tab is ticked and greyed out, with **Has a tab**.
+- Tick the languages you want (20 of them, each in its own name, for example **Español**). A language that already has a tab is ticked and greyed out, with **Has a tab**.
 - **Dub the voice** also speaks the translation with a voice, on a lane of its own, and turns the clip's own sound down. Pick a voice for each language on its row. A language's **Voice** list shows the voices of your voice in Settings → Voice for that language (the built-in voices, your Voicebox, VoiceStudio or other voice app's, or your ElevenLabs or OpenRouter voices). Change your voice in Settings → Voice and the lists follow when you come back to the Editor page, without reopening the clip. A language with no voice gets the translated captions only, and its row says so.
 - **Words to keep as they are**: names, sponsors and in-jokes the translator should leave alone. Click a kept word to let it be translated normally again.
 - The line under it says which model translates. If Qwen would translate better, it offers it (**Use it for translation**, or **Install and use**, about 4.7 GB, once).

@@ -204,7 +204,7 @@ flowchart TD
     S["Detección y puntuación de clips<br/>un LLM puntúa la transcripción con esas señales<br/>local (Ollama) por defecto, u OpenRouter, con sesión iniciada por OAuth"] --> E
     E["Edición de video<br/>recorte 9:16 sobre quien esté hablando (YOLOv8 + TalkNet),<br/>sobre el balón en un partido, webcam + juego en Gaming / Reaction"] --> C
     C["Subtítulos<br/>sincronizados por palabra, incrustados, totalmente editables"] --> M
-    M["Multilingüe<br/>traduce, subtitula o dobla a 19 idiomas"] --> X
+    M["Multilingüe<br/>traduce, subtitula o dobla a 20 idiomas"] --> X
     X["Exportación<br/>carpetas ordenadas, nombres de archivo limpios, metadatos"] --> P
     P["Publicación<br/>YouTube, TikTok, Instagram: ahora, programada<br/>o automática para un canal vigilado"]
 ```
@@ -329,7 +329,7 @@ DirectML en las de AMD e Intel, codificación de video por hardware mediante NVE
 - **Perfiles de creador**: la app aprende de cada creador con el tiempo para elegir y
   titular mejor los clips. Todo se queda en tu computadora, y puedes revisarlo, corregirlo o
   borrarlo.
-- **Publicación multilingüe**: 19 idiomas, con revisión antes de incrustar nada.
+- **Publicación multilingüe**: 20 idiomas, con revisión antes de incrustar nada.
 - **Doblaje con IA**: texto a voz local, con voces que puedes escuchar antes. Para japonés,
   coreano, tailandés y filipino necesitas tu propia app de voces o una voz en línea.
 - **Voz en off**: escribe un guion en el editor y se lee en voz alta sobre tu clip, con
@@ -623,13 +623,13 @@ a dimensionar su equipo.
 
 ## Idiomas compatibles
 
-Los clips se pueden traducir, subtitular y doblar a **19 idiomas**, y la **propia
-interfaz también está traducida a los 19**, así que la app se puede usar en los mismos
+Los clips se pueden traducir, subtitular y doblar a **20 idiomas**, y la **propia
+interfaz también está traducida a los 20**, así que la app se puede usar en los mismos
 idiomas en los que publica:
 
 Inglés · Español · Portugués (Brasil) · Francés · Alemán · Hindi · Indonesio ·
 Japonés · Ruso · Árabe · Chino (simplificado) · Vietnamita · Filipino · Turco ·
-Urdu · Bengalí · Tailandés · Coreano · Italiano
+Urdu · Bengalí · Tailandés · Coreano · Italiano · Húngaro
 
 Para doblar al japonés, coreano, tailandés o filipino necesitas tu propia app de voces o una voz
 en línea: las voces integradas no hablan esos idiomas.
@@ -642,7 +642,7 @@ independientes del idioma.
 
 ### Se busca ayuda: el responsable del proyecto solo habla inglés
 
-18 de esas 19 traducciones de la interfaz nunca las ha leído alguien que hable el
+19 de esas 20 traducciones de la interfaz nunca las ha leído alguien que hable el
 idioma. La mitad no están terminadas. Cada idioma tiene su propio issue, escrito en
 inglés y en ese idioma, y **reportar una palabra mal traducida ya es una contribución
 completa**: no hace falta un pull request. [Cómo funciona](../../docs/TRANSLATING.md).

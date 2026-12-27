@@ -94,6 +94,7 @@ def generate_metadata_batch(
     batch_size: int = 8,
     creator_context: str = "",
     rules: str = "",
+    language: str = "",
 ) -> list[ClipMetadata]:
     """Metadata for ALL clips in a few LLM calls instead of one per clip —
     on a long stream this cuts dozens of model calls from the analysis time.
@@ -101,9 +102,15 @@ def generate_metadata_batch(
     creator_context (optional): learned facts about the creator — series
     names, running jokes, collaborators — for more accurate titles/hashtags.
     rules (optional): a sport's own rules for its clips' titles (basketball:
-    which player to name); "" for every other job, whose prompt is unchanged."""
+    which player to name); "" for every other job, whose prompt is unchanged.
+    language (optional): the code of the language spoken in the video. The
+    prompt is in English and so were the titles of a Hungarian stream (#379),
+    so a language the app publishes in is asked for by name; "" or "en", or
+    a video with no words, leaves the prompt unchanged."""
     results: list[ClipMetadata] = [_fallback(c, video_title) for c in candidates]
     template = BATCH_PROMPT_PATH.read_text(encoding="utf-8")
+    if segments:
+        template = _in_language(template, language)
     if rules:
         template = template.replace("{clips}", "RULES FOR THESE CLIPS:\n" + rules + "\n\n{clips}")
     if creator_context:
@@ -132,10 +139,10 @@ def generate_metadata_batch(
         if not data or not isinstance(data.get("items"), list):
             continue  # whole batch falls back
         for item in data["items"]:
-            try:
-                idx = int(item.get("index", -1))
-            except (TypeError, ValueError):
-                continue
+            # "CLIP 0" as well as 0: Gemma 4 often copies the clip's heading,
+            # and those clips lost their title, description and hashtags.
+            number = re.fullmatch(r"(?:clip\s*)?(\d+)(?:\.0)?\s*:?", str(item.get("index", "")).strip(), re.IGNORECASE)
+            idx = int(number.group(1)) if number else -1
             if not 0 <= idx < len(batch):
                 continue
             fallback = results[base + idx]
@@ -147,6 +154,20 @@ def generate_metadata_batch(
     for c, m in zip(candidates, results):
         _earned(c, m)
     return results
+
+
+def _in_language(template: str, language: str) -> str:
+    """The batch prompt asking for its words in the video's own language."""
+    from multilingual.languages import is_supported, prompt_name
+
+    if language == "en" or not is_supported(language):
+        return template
+    name = prompt_name(language)
+    return template.replace(
+        "Respond with ONLY valid JSON",
+        f"LANGUAGE: the clips are spoken in {name}. Write every title, description and hashtag in {name},"
+        " the way a creator who speaks it would. Keep names as they are.\n\nRespond with ONLY valid JSON",
+    )
 
 
 _PERIODS = {"Q1": "1st quarter", "Q2": "2nd quarter", "Q3": "3rd quarter", "Q4": "4th quarter",
@@ -313,13 +334,16 @@ def _clean_hashtags(tags) -> list[str]:
     The model sometimes answers with several run together in one string,
     "#creatorname#drama#apology", and keeping that as one tag put it into
     posts as a single unreadable hashtag. Split on every # and every space.
+    A letter's own marks stay: without its vowel signs a Hindi or Thai word
+    is another word.
     """
     if not isinstance(tags, list):
         return []
     cleaned: list[str] = []
     for entry in tags:
-        for part in re.split(r"[#\s]+", str(entry).lower()):
-            word = re.sub(r"[^\w]", "", part)
+        for part in re.split(r"[#\s]+", str(entry).lower().replace("i\u0307", "i")):  # Turkish İ in lower case
+            word = "".join(ch for ch in part if re.match(r"\w", ch) or (
+                unicodedata.category(ch) in ("Mn", "Mc") and not "\ufe00" <= ch <= "\ufe0f"))  # not an emoji's
             tag = f"#{word}"
             if word and tag != "#shorts" and tag not in cleaned:
                 cleaned.append(tag)

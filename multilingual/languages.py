@@ -29,6 +29,7 @@ LANGUAGES: dict[str, tuple[str, str, str]] = {
     "th": ("Thai", "ไทย", "Thai"),
     "ko": ("Korean", "한국어", "Korean"),
     "it": ("Italian", "Italiano", "Italian"),
+    "hu": ("Hungarian", "Magyar", "Hungarian"),
 }
 
 
@@ -56,6 +57,7 @@ SAMPLES: dict[str, str] = {
     "th": "สวัสดี วิดีโอของคุณจะฟังดูแบบนี้ในภาษาไทย",
     "ko": "안녕하세요, 당신의 영상은 한국어로 이렇게 들릴 거예요.",
     "it": "Ciao, ecco come suonerà il tuo video in italiano.",
+    "hu": "Szia, így fog hangzani a videód magyarul.",
 }
 
 

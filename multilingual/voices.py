@@ -37,6 +37,7 @@ DEFAULTS: dict[str, str] = {
     "ur": "ur_PK-aegis_female-medium",
     "bn": "bn_BD-google-medium",
     "it": "it_IT-paola-medium",
+    "hu": "hu_HU-anna-medium",
 }
 
 _QUALITY_RANK = {"x_low": 0, "low": 1, "medium": 2, "high": 3}

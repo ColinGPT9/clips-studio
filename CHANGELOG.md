@@ -12,6 +12,11 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Added
 
+- **Hungarian, the 20th language.** The app in Hungarian (Settings > Language), Hungarian as the
+  content language, and clips translated, subtitled or dubbed into it. The built-in dubbing has three
+  Hungarian voices. The translation needs a check by people who speak it:
+  [how to help](docs/TRANSLATING.md). (#379)
+
 - **Dual blur, a twelfth gaming layout.** The webcam on top and the whole video in the middle of
   the part below it, with a blurred copy of it above and below. Nothing is cut off, so the webcam's
   corner of the video shows small there too, and captions go into the blurred band between the two
@@ -239,6 +244,13 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   with a recipe in [the Signals cookbook](docs/developers/signals-cookbook.md).
 
 ### Fixed
+
+- **Titles, descriptions and hashtags come in the language of the video.** The local AI often wrote
+  them in English for a video in another language, so automatic publishing went out in English too.
+  Now it is told which language is spoken, for all 20 languages. English videos are as before. (#379)
+
+- **Gemma 4 no longer costs clips their title, description and hashtags.** It sometimes numbers its
+  answers "CLIP 0" instead of 0, and the app threw those answers away.
 
 - **A clip you opened in the editor keeps its video.** With "Delete each watched video's download once its
   clips are published" ticked, Clips Kitty also deleted a download that an editor project still played,

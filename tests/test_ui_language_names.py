@@ -100,7 +100,7 @@ def test_never_own_name_alone_never_english_alone(names):
       }
       return out
     """)
-    assert len(got) == 19 * 19
+    assert len(got) == 20 * 20
     for ui, code, label, shown, own, english in got:
         assert label != code, (ui, code)
         assert label.startswith(shown), (ui, code, label)
@@ -226,7 +226,7 @@ def test_every_language_label_comes_from_the_one_module():
 @pytest.mark.parametrize("words", ["System (Windows) language", "Not set", "Translating into {language}"])
 def test_the_new_words_are_in_every_locale(words):
     files = sorted(LOCALES.glob("*.json"))
-    assert len(files) == 18
+    assert len(files) == 19
     for path in files:
         found = json.loads(_read(path)).get(words)
         assert found and found != words, (path.name, words)

@@ -81,7 +81,7 @@ WHAT IT DOES
 • Watches channels: new videos on a channel you follow are clipped by themselves, and can be posted for you
 • Writes the titles: a local language model drafts a title and description for each clip
 • Burns in subtitles: word-level timing, styled, in the language of the clip
-• Speaks 19 languages: translate, subtitle and dub clips into any of them
+• Speaks 20 languages: translate, subtitle and dub clips into any of them
 • Learns a creator: recurring jokes, catchphrases and running bits feed into how their moments are scored
 • Longer edits too: assemble a long-form cut, not only short clips
 • A full video editor inside the app: change a clip's cuts, captions, crop and branding before you publish
@@ -132,7 +132,7 @@ Clips a followed channel's new videos by itself
 Burns in word-timed subtitles
 A full video editor and animations, inside the app
 Talk to AI Chat: your speech becomes text on your PC, never uploaded
-Translates and dubs into 19 languages
+Translates and dubs into 20 languages
 Pick the local AI model that suits your hardware, or use cloud AI
 0 usage fees: no subscription, no account, no clip limit
 ```
@@ -225,7 +225,7 @@ with obviously fake content reads as fake.
 |---|---|---|---|
 | 1 | The queue mid-job, progress bar and ETA visible | no | The first screenshot is the one everybody sees. It should show the app *working*, and progress bars contain no people. |
 | 2 | The model picker with the hardware recommendation | no | The local-AI story, which is the whole positioning |
-| 3 | Settings on the language selector | no | Shows the 19 languages are real |
+| 3 | Settings on the language selector | no | Shows the 20 languages are real |
 | 4 | The dashboard with its options and the processed list | no | The one screen that explains what the app does at a glance |
 | 5 | The clips grid with thumbnails and scores | **yes** | Only with consented footage. Proves it produced something, and that the scoring is visible rather than magic. |
 | 6 | The editor with a clip open, subtitles and crop visible | **yes** | Only with consented footage. Answers "can I change what it decided?" |

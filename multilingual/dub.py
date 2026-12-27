@@ -48,6 +48,7 @@ VOICES: dict[str, str] = {
     "ur": "ur_PK-aegis_female-medium",
     "bn": "bn_BD-google-medium",
     "it": "it_IT-paola-medium",
+    "hu": "hu_HU-anna-medium",
 }
 # Filipino, Thai and Korean have no Piper voice: subtitles only, which the
 # UI states rather than skipping them silently.

@@ -44,7 +44,7 @@ interface Props {
 /** Common caption/audio languages, matching the app's own language support.
  *  A function, called in render: each named in the app's language with its
  *  own name in brackets, so it follows a language change. */
-const LANGUAGE_CODES = ['en', 'es', 'pt', 'fr', 'de', 'it', 'hi', 'id', 'ja', 'ko', 'ru', 'tr', 'vi', 'th', 'ar', 'bn', 'ur', 'tl', 'zh']
+const LANGUAGE_CODES = ['en', 'es', 'pt', 'fr', 'de', 'it', 'hi', 'id', 'ja', 'ko', 'ru', 'tr', 'vi', 'th', 'ar', 'bn', 'ur', 'tl', 'zh', 'hu']
 
 function youtubeLanguages(): [string, string][] {
   return [['', t('Not set')], ...sortByLabel(LANGUAGE_CODES).map((code): [string, string] => [code, languageLabel(code)])]
