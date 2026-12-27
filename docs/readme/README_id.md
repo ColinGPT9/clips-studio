@@ -60,8 +60,8 @@ gratis dan open source untuk kreator: tempel tautan YouTube, Twitch, atau Kick, 
 menemukan momen terbaik, memotongnya ke 9:16 dengan pembicara tetap di tengah, menanamkan
 caption yang sinkron per kata, serta menulis judul, deskripsi, dan tagar.
 
-Tanpa AI cloud secara bawaan. Tanpa langganan. Tanpa biaya per klip. Rekamanmu tidak pernah
-meninggalkan komputermu, kecuali kamu memintanya memublikasikan klip ke channel YouTube milikmu sendiri.
+Tanpa AI cloud secara bawaan. Tanpa langganan. Tanpa biaya per klip. Rekamanmu tetap di
+komputermu sampai kamu memublikasikan klip atau menyalakan sesuatu yang mengirimkannya.
 
 Lokal dulu, cloud saat kamu membutuhkannya: kalau PC kamu terlalu lama untuk menjalankan AI, penyedia
 cloud yang menjalankannya, dan tagihannya masuk ke akunmu sendiri.
@@ -99,6 +99,7 @@ tidak ada batas berapa banyak klip yang kamu buat.
 ## Daftar isi
 
 - [Apa yang dilakukannya](#what-it-does)
+- [Buat plugin untuk game kamu](#make-a-plugin-for-your-game)
 - [Perbandingan dengan Opus Clip, Klap, Vizard, dan CapCut](#how-it-compares-to-opus-clip-klap-vizard-and-capcut)
 - [Cara kerjanya](#how-it-works)
 - [Fitur](#features)
@@ -132,6 +133,24 @@ jadi yang siap kamu unggah, ditambah studio untuk meninjau dan memperbaikinya se
 Aplikasi ini dibuat untuk konten yang paling buruk ditangani kebanyakan alat pembuat klip: **siaran langsung, rekaman IRL dan
 talking-head, podcast, serta konten gym/kebugaran**: video panjang dengan struktur longgar,
 tempat momen-momen bagusnya terkubur dan transkrip saja tidak akan menemukannya.
+
+<a id="make-a-plugin-for-your-game"></a>
+
+## Buat plugin untuk game kamu
+
+Clips Kitty menemukan momen bagus di video apa pun, tetapi orang yang paham sebuah game bisa
+menemukannya dengan lebih baik. Karena itu, siapa pun bisa membuat plugin untuk sebuah game, olahraga,
+atau jenis acara. Plugin memilih momennya, lalu Clips Kitty memotong, mengatur framing, dan memberi
+caption. Kamu bisa memublikasikannya gratis di Marketplace aplikasi, dan semua pengguna Clips Kitty bisa
+menginstalnya dari sana.
+
+Asisten coding AI seperti Claude Code atau Codex bisa menulis kodenya bersamamu. Folder plugin baru
+berisi catatan yang menjelaskan cara kerja plugin kepada asisten itu, jadi kamu tinggal bilang apa
+yang terlihat di game kamu saat ada momen hebat dan memberinya sebuah rekaman untuk dicoba.
+
+Sejauh ini baru [GTA 6](https://github.com/ColinGPT9/Grand-Theft-Auto-6-Clips-Kitty-Plugin) yang punya
+plugin sendiri. Di bagian [Tulis plugin](#write-a-plugin) ada tiga perintah untuk mulai membuat
+plugin bagi game kamu.
 
 <a id="how-it-compares-to-opus-clip-klap-vizard-and-capcut"></a>
 
@@ -184,10 +203,10 @@ flowchart TD
     P["Publikasi<br/>YouTube, TikTok, Instagram: sekarang, terjadwal,<br/>atau otomatis untuk channel yang dipantau"]
 ```
 
-**Setiap tahap berjalan di komputermu kecuali kamu memilih sebaliknya:** OpenRouter, dengan masuk
-memakai akunmu, untuk AI atau transkripsi, serta publikasi, yang hanya mengunggah
-klip yang kamu kirim. Selain itu, satu-satunya hal yang menyentuh jaringan dalam proses normal adalah
-mengunduh video sumber.
+**Setiap tahap berjalan di komputermu kecuali kamu memilih sebaliknya:** OpenRouter atau penyedia
+AI lain, dengan akunmu sendiri, untuk AI, transkripsi, atau suara, serta publikasi, yang hanya
+mengunggah klip yang kamu kirim. Selain itu, satu-satunya hal yang menyentuh jaringan dalam proses
+normal adalah mengunduh video sumber dan chat-nya, kalau ada.
 
 <a id="the-stages-in-detail"></a>
 
@@ -219,8 +238,9 @@ dibatasi, dan bisa dimatikan.
 
 **Editor video.** Clips Kitty Editor, yang dibangun di atas editor open source Concat,
 membuka setiap klip di timeline: potongan, pembisuan, volume, fade, kecepatan, caption,
-musik, tampilan warna, judul, dan gambar di atas video. Subtitle dan sulih suara dalam
-bahasa lain juga ada di sana. Chat edit AI kembali di pembaruan berikutnya. Animasi, ditambahkan sendiri atau lewat AI Chat, ada di timeline yang sama sebagai layer sendiri.
+musik, tampilan warna, judul, dan gambar di atas video. Voice-over dari naskah, serta subtitle
+dan sulih suara dalam bahasa lain, juga ada di sana. AI Chat juga bisa mengedit proyek yang sedang
+terbuka: minta ia memotong satu bagian, mengubah kecepatan atau volume, atau menambahkan judul. Animasi, ditambahkan sendiri atau lewat AI Chat, ada di timeline yang sama sebagai layer sendiri.
 
 **Pemrosesan format panjang.** Jalur 16:9 opsional yang memakai analisis yang sama: klip
 horizontal, potongan seukuran X/Twitter, highlight reel berisi momen terbaik, atau stream lengkap dengan
@@ -231,9 +251,9 @@ bagian kosongnya dihapus.
 bisa diperbaiki. Glosarium melindungi nama channel, sponsor, dan lelucon internal agar tidak
 ikut diterjemahkan. Dubbing memakai TTS lokal dengan suara yang bisa dicoba dulu.
 
-**Akselerasi GPU lokal.** CUDA untuk deteksi dan transkripsi, encoding video dengan
-perangkat keras melalui NVENC/AMF/QSV (terdeteksi otomatis, dengan CPU sebagai cadangan), dan LLM di GPU
-melalui Ollama.
+**Akselerasi GPU lokal.** Deteksi dan transkripsi melalui CUDA di kartu NVIDIA dan DirectML di
+kartu AMD dan Intel, encoding video dengan perangkat keras melalui NVENC/AMF/QSV (terdeteksi
+otomatis, dengan CPU sebagai cadangan), dan LLM di GPU melalui Ollama.
 
 <a id="features"></a>
 
@@ -243,7 +263,8 @@ melalui Ollama.
 - **Animasi**: lower third, tombol subscribe, kartu judul, dan lainnya, dibuat dengan HyperFrames. Minta satu ke AI Chat, atau pilih sendiri di tab Animasi pada editor. Masing-masing masuk sebagai layer sendiri yang bisa kamu pindahkan, potong, atau hapus, dan klip gaming punya efek GG yang muncul dan terbaca di atas game apa pun.
 - **Deteksi klip multimodal**: momen dinilai 0–100 dengan menggabungkan apa yang diucapkan, keseruan
   audio, aktivitas visual, reaksi di layar, dan kekuatan hook/payoff. Setiap
-  klip yang lolos standar kualitas disimpan, tanpa batas jumlah yang sembarangan.
+  klip yang lolos standar kualitas disimpan, tanpa batas jumlah yang sembarangan. Mau lebih sedikit? Atur
+  **Max clips** (jumlah klip maksimal) pada sebuah video, dan hanya klip dengan skor tertinggi yang dibuat.
 - **Pelacakan wajah yang mengenali pembicara**: deteksi pose YOLOv8 menjaga subjek tetap di tengah,
   dan dalam rekaman grup kamera mengikuti **siapa pun yang benar-benar sedang bicara**, yang ditentukan oleh
   deteksi pembicara aktif TalkNet dari wajah dan audio sekaligus, bukan
@@ -253,6 +274,11 @@ melalui Ollama.
 - **Mode podcast**: untuk rekaman multi-kamera, setiap shot mendapat crop stabilnya sendiri pada orang
   yang didengar TalkNet sedang bicara, dan crop itu berganti tepat pada frame potongan kamera, tanpa panning. Dalam
   shot yang panjang, crop pindah ke pembicara baru yang bicara satu detik atau lebih; tawa singkat tidak menggesernya.
+- **Two people** (dua orang): menampilkan kedua orang di layar, satu di atas yang lain, alih-alih
+  berpindah ke siapa pun yang bicara. Caption berada di antara kedua wajah. Centang pilihannya di sebelah Podcast.
+- **Gaming / Reaction**: webcam streamer bersama game, atau video yang ia reaksikan, dalam salah satu
+  dari dua belas tata letak. Kamu memilihnya langsung di atas frame video itu sendiri, dan pilihannya
+  bisa diingat untuk kreator tersebut. Lihat [docs/GAMING.md](../../docs/GAMING.md).
 - **Vertical Live**: untuk livestream yang sudah vertikal saat disiarkan (live
   vertikal YouTube, Twitch Dual Format, Streamlabs Dual Output, live Instagram atau TikTok
   yang diunduh). Mempertahankan tata letak 9:16 milik stream itu sendiri, melewati pelacakan wajah, dan
@@ -275,7 +301,9 @@ melalui Ollama.
   posisi, jumlah kata per baris, huruf besar/kecil, atau dimatikan). Perbaiki kesalahan transkripsi baris demi baris
   sebelum ekspor. Saat dua orang berbicara, caption pembicara kedua bisa memakai
   warna lain, dan caption yang salah dikenali bisa ditukar secara manual.
-- **Chat edit AI** (kembali di pembaruan berikutnya): jelaskan apa yang salah dengan bahasa sehari-hari dan aplikasi ini mengedit ulang.
+- **Edit tinggal minta**: saat sebuah klip terbuka di editor, bilang ke AI Chat apa yang perlu diubah,
+  misalnya *"potong 3 detik pertama"*, *"percepat dua kali lipat"*, atau *"tambahkan judul"*, dan
+  perubahannya langsung terjadi di timeline. Ctrl+Z membatalkannya.
 - **AI Chat** (dulu Ask Clips Kitty): panel chat di samping setiap halaman, seperti ekstensi chat di VS Code (kalau ditutup, tombol AI Chat di kanan atas atau Ctrl+Alt+I memunculkannya lagi). Katakan apa yang kamu mau dalam
   satu kalimat, misalnya *"klip stream ini, pastikan kamu menyertakan saat aku mati melawan bos,
   dengan caption kuning besar"*, dan aplikasi ini memasukkan video ke antrean, memberi tahu pemilih klip apa yang harus
@@ -285,16 +313,32 @@ melalui Ollama.
 - **Profil Kreator**: aplikasi ini mempelajari setiap kreator dari waktu ke waktu agar makin pandai memilih dan memberi judul
   klip. Semuanya tetap di komputermu, dan kamu bisa memeriksa, mengoreksi, atau menghapusnya.
 - **Publikasi multibahasa**: 19 bahasa, dengan peninjauan sebelum apa pun ditanamkan.
-- **Dubbing AI**: text-to-speech lokal dengan audisi suara per bahasa.
+- **Dubbing AI**: text-to-speech lokal, dengan suara yang bisa kamu dengarkan dulu. Untuk bahasa
+  Jepang, Korea, Thai, dan Filipino, kamu perlu aplikasi suara milikmu sendiri atau suara online.
+- **Voice-over**: ketik naskah di editor, lalu naskah itu dibacakan di klipmu, dengan caption yang pas
+  dengan kata-katanya. Suara bawaannya gratis dan berjalan di PC kamu. Voicebox atau VoiceStudio
+  milikmu juga bisa dipakai, begitu pula suara ElevenLabs dan OpenRouter dengan kunci milikmu sendiri.
 - **Ekspor format panjang**: klip 16:9, highlight reel, atau suntingan stream tanpa bagian yang berulang.
   Deskripsi highlight reel memuat **stempel waktu bab**, sehingga penonton bisa melompat
   antarmomen di YouTube.
 - **Profil watermark dan branding**: pengaturan bawaan per kreator yang diterapkan otomatis.
 - **Pengelola model**: ganti otak AI dari dalam aplikasi; unduh, hapus, dan
-  ganti model dengan bilah progres dan tanpa terminal.
+  ganti model dengan bilah progres dan tanpa terminal. Sudah memakai LM Studio, Jan, atau
+  llama-server? Aplikasi ini bisa memakainya sebagai gantinya (Settings, Advanced settings).
+- **File di drive pilihanmu**: lewat Settings kamu bisa memindahkan klip, video sumber, dan model AI ke
+  drive lain, dan setiap file diperiksa dulu sebelum aplikasi beralih ke sana.
 - **Publikasikan ke YouTube dari jendela Publish**: judul, deskripsi, tag, thumbnail,
   playlist, audiens, dan visibilitas, lalu Upload now atau jadwalkan. Opsional, nonaktif
   secara bawaan, dan memakai kunci Google API milikmu sendiri.
+- **Channel dan folder yang dipantau**: video baru di channel YouTube, Twitch, atau Kick otomatis
+  dibuatkan klip, begitu juga rekaman yang disimpan OBS atau Streamlabs di sebuah folder. Klipnya juga
+  bisa diposting otomatis. Rekamanmu tidak pernah dipindahkan, diubah, atau dihapus.
+  Lihat [docs/WATCHED-FOLDERS.md](../../docs/WATCHED-FOLDERS.md).
+- **Clipto Mining**: banyak kreator membayar untuk klip dari stream mereka. Nyalakan untuk channel yang
+  kamu pantau, dan untuk setiap video baru Clips Kitty menemukan campaign kreator itu, ikut serta, membuat
+  dan memposting klipnya, lalu memasukkan tautan setiap postingan ke sana, semuanya otomatis. Fitur ini bekerja
+  dengan campaign di Content Rewards, membutuhkan WoopSocial serta Chrome atau Edge, dan nonaktif sampai
+  kamu menyalakannya. Clips Kitty tidak mengambil potongan apa pun. Lihat [docs/CLIPTO-MINING.md](../../docs/CLIPTO-MINING.md).
 - **Masukan dari dalam aplikasi**: laporan bug dengan diagnostik yang dikumpulkan otomatis, tanpa perlu akun.
 - **UI yang aksesibel**: fokus keyboard, dukungan pengurangan gerakan, font dan ukuran yang bisa diatur.
 
@@ -308,7 +352,7 @@ atau lebih sedikit daripada yang tersirat dari daftar fitur, supaya tidak ada ya
 | Konten | Seberapa baik hasilnya |
 |---|---|
 | **IRL, just chatting, podcast, vlog, wawancara** | Inilah fokus penyetelannya dan yang diuji pada stream sungguhan sebelum setiap rilis |
-| **Gaming dan reaksi** | Dengan **Gaming / Reaction** dinyalakan: webcam di satu bagian, game atau video yang direaksikan di bagian lain, diperiksa pada frame video itu sendiri sebelum diproses ([docs/GAMING.md](../../docs/GAMING.md)). Streamer adalah siapa pun yang sedang bicara, bukan wajah yang paling besar. Tanpa sakelar itu, framing bisa mengikuti karakter di dalam game. Hanya orang di depan kamera, bukan VTuber |
+| **Gaming dan reaksi** | Dengan **Gaming / Reaction** dinyalakan: webcam bersama game atau video yang direaksikan, dalam tata letak yang kamu pilih, diperiksa pada frame video itu sendiri sebelum diproses ([docs/GAMING.md](../../docs/GAMING.md)). Streamer adalah siapa pun yang sedang bicara, bukan wajah yang paling besar. Tanpa sakelar itu, framing bisa mengikuti karakter di dalam game. Hanya orang di depan kamera, bukan VTuber |
 | **Pertandingan olahraga** | Dengan **Sports** dinyalakan: dibuat untuk siaran dengan kotak skor dan komentator, di mana gol dan tembakan masuk basket bisa dipastikan. Rekaman klub atau ponsel biasanya tidak punya keduanya: klipnya mengikuti bola, dan golnya berasal dari peristiwa pertandingan yang kamu tempel, seperti tag gol dari aplikasi klub ([docs/SPORTS.md](../../docs/SPORTS.md)) |
 | **Apa yang sedang direaksikan** | Klip tetap dipilih dari apa yang *diucapkan*, jadi momen dalam video yang ditonton yang tidak dikomentari siapa pun tidak akan terlihat olehnya |
 
@@ -377,7 +421,7 @@ ukuran yang cocok untuk kartu grafismu, dan menampilkan bilah progres. Jadi: sat
 klik ganda, satu bilah progres. Setelah itu aplikasi berjalan secara offline.
 
 > Windows akan memperingatkan bahwa aplikasi ini belum ditandatangani saat pertama kali kamu menjalankannya. Klik
-> *More info → Run anyway* (Info selengkapnya → Tetap jalankan). Sertifikat penandatanganan sudah ada di daftar rencana.
+> *More info → Run anyway* (Info selengkapnya → Tetap jalankan). Versi Microsoft Store sudah ditandatangani dan tidak menampilkan peringatan.
 
 <a id="from-source"></a>
 
@@ -396,6 +440,14 @@ py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download
 py -m pip install -r requirements.txt
 py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, kecuali punyamu sudah 5.1 atau lebih baru
 py scripts/fetch_editor.py        # editor di dalam Clips Kitty, sekitar 165 MB
+# Installer juga sudah membawa semua ini. Kalau ada yang kurang, aplikasi tetap jalan, tapi tanpa fungsinya:
+py scripts/fetch_asd_model.py         # mengikuti siapa pun yang sedang bicara, 63 MB
+py scripts/fetch_kokoro.py            # suara bawaan untuk dubbing dan voice-over, 354 MB
+py scripts/fetch_hyperframes.py       # animasi; perlu Node 22.19 atau lebih baru
+py scripts/fetch_voice_model.py       # caption pembicara kedua dengan warnanya sendiri
+py scripts/fetch_panns.py             # mendengar suara game, misalnya tembakan
+py scripts/fetch_basketball_model.py  # menemukan bola di basket
+py scripts/fetch_quickjs.py           # hanya untuk pengaturan cookie YouTube, 2 MB
 
 cd ui
 npm install
@@ -487,8 +539,8 @@ momen yang lebih baik. Menutup celah itu adalah tujuan [#38](https://github.com/
 Apa pun yang dilayani Ollama bisa dipakai, dan berganti model cukup satu klik. Terjemahan bisa memakai model
 yang *berbeda* dari pembuatan klip. Atur `llm.translation_model`.
 
-<a id="ai-chat-needs-a-model-that-can-use-tools"></a>
 <a id="the-text-box-at-the-bottom-needs-gemma-4"></a>
+<a id="ai-chat-needs-a-model-that-can-use-tools"></a>
 
 ### AI Chat membutuhkan model yang bisa memakai tools
 
@@ -552,6 +604,9 @@ bahasa-bahasa yang sama dengan bahasa publikasinya:
 Inggris · Spanyol · Portugis (Brasil) · Prancis · Jerman · Hindi · Indonesia ·
 Jepang · Rusia · Arab · Mandarin (Sederhana) · Vietnam · Filipino · Turki ·
 Urdu · Bengali · Thai · Korea · Italia
+
+Dubbing ke bahasa Jepang, Korea, Thai, dan Filipino perlu aplikasi suara milikmu sendiri atau suara
+online: suara bawaannya tidak bisa berbicara dalam bahasa-bahasa itu.
 
 Menambahkan bahasa cukup dengan satu baris di `multilingual/languages.py` ditambah file locale di
 `ui/src/renderer/src/locales/`. Penerjemah dan penulis subtitle-nya
@@ -677,9 +732,9 @@ sendiri yang mengklasifikasikan video sebagai Short dari bentuk dan durasinya.
 ## Publikasikan ke semua platform sekaligus
 
 Juga nonaktif secara bawaan. Nyalakan di **Settings → Publish through WoopSocial** dan di
-jendela **Publish** sebuah klip (di halaman Clips atau di editor) pilih platformmu — atau
-tekan **Everywhere** (Di mana-mana) — dan satu unggahan dikirim ke YouTube, TikTok,
-Instagram, Facebook, X, Threads, LinkedIn, Pinterest, dan Bluesky sekaligus. **Publish all**
+jendela **Publish** sebuah klip (di halaman Clips atau di editor) pilih platformmu, lalu satu
+unggahan dikirim ke YouTube, TikTok, Instagram, Facebook, X, Threads, LinkedIn, dan Pinterest
+sekaligus. Untuk Bluesky, kamu perlu Upload-Post, yang dijelaskan di bawah. **Publish all**
 di halaman Clips memproses satu batch penuh, dengan jeda supaya selusin klip tidak terunggah
 pada detik yang sama.
 
@@ -726,7 +781,36 @@ pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytor
 **Kartu mana yang memakai GPU:** GTX seri 16, RTX seri 20, dan semua yang lebih baru,
 termasuk RTX seri 50.
 
-**Transkripsi di GPU** juga membutuhkan cuBLAS 12 dari NVIDIA: engine Whisper
+**Kartu AMD dan Intel** tidak perlu disiapkan apa-apa di aplikasi yang terpasang. Pelacakan, mengenali
+siapa yang sedang bicara, dan mendengar suara game berjalan di kartu itu melalui DirectML, bagian AI
+dari DirectX yang dipakai game. Model AI juga berjalan di sana melalui Ollama, begitu pula encoding
+video. Transkripsi berjalan di kartu setelah modelnya diunduh (1,95 GB; ditawarkan oleh wizard
+penyiapan, dan juga ada di Settings, di bagian Setup); sebelum itu, transkripsi berjalan di prosesor.
+Kalau kartunya gagal di tengah jalan, video itu dilanjutkan di prosesor. Kartu-kartu ini diuji oleh
+orang yang memilikinya, jadi laporan dari aplikasi tentang bagaimana hasilnya sangat membantu.
+
+Kalau kamu menjalankan dari kode sumber dengan salah satu kartu ini, buat salinan DirectML dari
+model-modelnya sekali saja, lalu terakhir ganti ONNX Runtime dengan versi dari Microsoft:
+
+```bash
+pip install --no-deps --require-hashes -r requirements-export.txt
+python scripts/export_vision_onnx.py
+pip uninstall -y onnxruntime onnxruntime-directml
+pip install --no-deps --require-hashes -r requirements-directml.txt
+```
+
+Kartu Intel Arc atau Core Ultra bisa memakai build **XPU** dari PyTorch sebagai gantinya, hanya dari
+kode sumber. Dengan build itu, pelacakan, reaksi, dan suara game berjalan di kartu, sedangkan transkripsi tetap
+di prosesor:
+
+```bash
+pip uninstall torch torchvision -y
+pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/xpu
+```
+
+Kalau sebuah PC punya keduanya, kartu NVIDIA yang didahulukan.
+
+**Transkripsi di kartu NVIDIA** juga membutuhkan cuBLAS 12 dari NVIDIA: engine Whisper
 (CTranslate2) adalah build CUDA 12, sementara PyTorch CUDA 13 di atas hanya punya cuBLAS 13.
 `pip install -r requirements.txt` memasangnya (`nvidia-cublas-cu12`), dan
 aplikasi yang terpasang sudah membawanya, jadi CUDA toolkit tidak diperlukan. Tanpanya, transkripsi
@@ -741,10 +825,6 @@ tahap deteksinya.
 Gunakan index `cu130` di atas, bukan yang lebih lama. Build CUDA yang lebih lama tidak punya kode
 untuk kartu terbaru, sehingga aplikasi beralih ke CPU di perangkat keras yang
 seharusnya cepat.
-
-Pemilik GPU AMD: pelacakan dan transkripsi berjalan di CPU di Windows, tetap berfungsi
-sepenuhnya, hanya lebih lambat. GPU kamu tetap dipakai untuk encoding video melalui AMF dan untuk
-LLM melalui Ollama, yang mendukung AMD secara langsung.
 
 **Decoding video** berjalan melalui FFmpeg dengan akselerasi perangkat keras, bukan OpenCV,
 baik untuk tahap pelacakan maupun rendering. Membaca frame sampel dengan cara ini hanya memakan sekitar
@@ -830,6 +910,10 @@ python -m clipskitty_sdk run quarkbloom-bursts --sample
 
 Clips Kitty 2.1.0 adalah rilis pertama yang menjalankan plugin, dan hadir bersama SDK 1.3.0.
 
+Kalau mau menulisnya dengan bantuan AI, buka folder baru itu di Claude Code, Codex, atau asisten coding
+AI lain, lalu bilang apa yang terlihat di game kamu: file `AGENTS.md` di dalamnya menjelaskan kepada
+asisten itu cara kerja plugin, cara mengukur pada rekamanmu, dan apa saja aturannya.
+
 **[Pipeline game pertamamu](../../docs/developers/first-game-pipeline.md)** melanjutkan dari
 situ, langkah demi langkah, hingga plugin terpasang di Clips Kitty dan tercantum di Marketplace-nya.
 [Signals cookbook](../../docs/developers/signals-cookbook.md) berisi resep untuk membaca
@@ -909,6 +993,13 @@ yang dipilihnya, mengekspor salah satunya.
 claude mcp add clips-kitty -- python main.py mcp
 ```
 
+Gemini CLI dari Google terhubung dengan satu perintah (butuh Clips Kitty dari installer, bukan versi
+Microsoft Store):
+
+```bash
+gemini extensions install https://github.com/ColinGPT9/clips-studio
+```
+
 Pada build yang terpasang, biner engine-nya adalah `api.exe` (di folder
 `resources\backend` milik aplikasi), jadi perintahnya di sana adalah `api.exe mcp`.
 
@@ -962,8 +1053,8 @@ Dokumentasi pengemasan dan rilis:
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**: menjalankan engine tanpa perlu memasang sendiri
   Python, FFmpeg, dan PyTorch
 - **[PRIVASI](https://colingpt9.github.io/clips-studio/privacy.html)**: apa yang
-  disimpan aplikasi dan apa yang bisa keluar dari mesinmu (jawaban singkatnya: tidak ada, kecuali kamu
-  mengirim laporan bug)
+  disimpan aplikasi dan apa yang bisa keluar dari mesinmu (jawaban singkatnya: tidak ada apa pun tentang
+  dirimu, dan klipmu hanya kalau kamu memublikasikannya atau menyalakan sesuatu yang mengirimkannya)
 
 <a id="changelog-known-issues-roadmap"></a>
 
@@ -1049,3 +1140,7 @@ Terima kasih kepada semua yang memberi bintang, membagikan, melaporkan bug, dan 
     <img alt="Riwayat bintang GitHub Clips Kitty" src="https://api.star-history.com/chart?repos=ColinGPT9/clips-studio&amp;type=date" />
   </picture>
 </a>
+
+Opsional, untuk produksi video: narasi yang dibuat di CPU dengan
+[Kokoro di PC kamu sendiri](../../docs/LOCAL_NARRATION.md). Alat ini tidak butuh langganan atau kunci
+dari penyedia mana pun.

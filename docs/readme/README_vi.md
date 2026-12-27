@@ -61,8 +61,7 @@ hoặc Kick, nó sẽ tìm những khoảnh khắc hay nhất, cắt khung 9:16 
 giữa, gắn cứng phụ đề khớp theo từng từ, rồi viết tiêu đề, mô tả và hashtag.
 
 Mặc định không dùng AI trên đám mây. Không thuê bao. Không tính phí theo clip. Video của
-bạn không bao giờ rời khỏi máy tính, trừ khi bạn yêu cầu nó đăng một clip lên kênh
-YouTube của chính bạn.
+bạn nằm trên máy tính của bạn cho đến khi bạn đăng một clip hoặc bật một tính năng gửi video đi.
 
 Ưu tiên chạy cục bộ, dùng đám mây khi cần: nếu PC của bạn quá cũ để chạy AI, một nhà
 cung cấp đám mây sẽ chạy thay, và tính phí vào tài khoản của chính bạn.
@@ -100,6 +99,7 @@ gì và không giới hạn số clip bạn tạo.
 ## Mục lục
 
 - [Nó làm được gì](#what-it-does)
+- [Làm plugin cho game của bạn](#make-a-plugin-for-your-game)
 - [So sánh với Opus Clip, Klap, Vizard và CapCut](#how-it-compares-to-opus-clip-klap-vizard-and-capcut)
 - [Cách hoạt động](#how-it-works)
 - [Tính năng](#features)
@@ -134,6 +134,23 @@ Nó được làm cho loại nội dung mà hầu hết công cụ cắt clip x�
 IRL và video nói chuyện trước camera, podcast, nội dung gym/thể hình**: những video dài,
 ít cấu trúc, nơi khoảnh khắc hay bị chôn vùi và chỉ dựa vào bản ghi lời thoại thì không
 tìm ra được.
+
+<a id="make-a-plugin-for-your-game"></a>
+
+## Làm plugin cho game của bạn
+
+Clips Kitty tìm được khoảnh khắc hay trong bất kỳ video nào, nhưng người hiểu một game sẽ tìm
+giỏi hơn. Vì vậy ai cũng có thể làm plugin cho một game, một môn thể thao hay một loại chương
+trình. Plugin chọn khoảnh khắc, còn Clips Kitty cắt, căn khung và thêm phụ đề. Bạn có thể đăng
+plugin miễn phí lên Marketplace trong ứng dụng, nơi mọi người dùng Clips Kitty đều cài được.
+
+Một trợ lý lập trình AI như Claude Code hoặc Codex có thể viết mã cùng bạn. Thư mục của plugin
+mới có sẵn ghi chú để trợ lý biết plugin hoạt động ra sao. Bạn chỉ cần nói game hiện gì trên
+màn hình khi có pha hay, rồi đưa cho nó một bản ghi hình để thử.
+
+Hiện mới chỉ [GTA 6](https://github.com/ColinGPT9/Grand-Theft-Auto-6-Clips-Kitty-Plugin) có
+plugin riêng. Phần [Viết plugin](#write-a-plugin) có ba lệnh để bắt đầu một plugin cho game của
+bạn.
 
 <a id="how-it-compares-to-opus-clip-klap-vizard-and-capcut"></a>
 
@@ -186,10 +203,11 @@ flowchart TD
     P["Đăng<br/>YouTube, TikTok, Instagram: ngay, theo lịch,<br/>hoặc tự động cho kênh đang theo dõi"]
 ```
 
-**Mọi giai đoạn đều chạy trên máy tính của bạn, trừ khi bạn chọn khác:** OpenRouter, đăng
-nhập bằng tài khoản của bạn, cho phần AI hoặc chuyển giọng nói thành văn bản, và việc đăng
-bài, vốn chỉ tải lên những clip bạn gửi đi. Ngoài ra, trong một lần chạy bình thường, thứ
-duy nhất dùng đến mạng là việc tải video nguồn về.
+**Mọi giai đoạn đều chạy trên máy tính của bạn, trừ khi bạn chọn khác:** OpenRouter hoặc một
+nhà cung cấp AI khác, bằng tài khoản của chính bạn, cho phần AI, chuyển giọng nói thành văn bản
+hoặc giọng đọc, và việc đăng bài, vốn chỉ tải lên những clip bạn gửi đi. Ngoài ra, trong một lần
+chạy bình thường, thứ duy nhất dùng đến mạng là việc tải video nguồn về, cùng với phần chat của
+video nếu có.
 
 <a id="the-stages-in-detail"></a>
 
@@ -223,8 +241,10 @@ chỉ cộng thêm, có giới hạn và có thể tắt đi.
 
 **Trình chỉnh sửa video.** Clips Kitty Editor, xây trên trình chỉnh sửa mã nguồn mở Concat,
 mở từng clip trên một dòng thời gian: cắt, tắt tiếng, âm lượng, fade, tốc độ, phụ đề, nhạc,
-màu sắc, tiêu đề và hình ảnh trên video. Phụ đề và lồng tiếng sang ngôn ngữ khác cũng có ở
-đó. Chat chỉnh sửa bằng AI sẽ quay lại trong một bản cập nhật sau. Hoạt ảnh, dù thêm bằng tay hay bằng AI Chat, đều nằm trên cùng dòng thời gian như những lớp riêng.
+màu sắc, tiêu đề và hình ảnh trên video. Giọng thuyết minh từ kịch bản, phụ đề và lồng tiếng
+sang ngôn ngữ khác cũng có ở đó. AI Chat cũng chỉnh sửa được dự án đang mở: nhờ nó cắt bỏ một
+đoạn, đổi tốc độ hay âm lượng, hoặc thêm tiêu đề. Hoạt ảnh, dù thêm bằng tay hay bằng AI Chat,
+đều nằm trên cùng dòng thời gian như những lớp riêng.
 
 **Xử lý video dài.** Một nhánh 16:9 tùy chọn dùng cùng phân tích đó: clip ngang, đoạn cắt độ
 dài cho X/Twitter, video tổng hợp khoảnh khắc hay nhất, hoặc toàn bộ buổi stream đã bỏ các
@@ -235,8 +255,9 @@ khoảng lặng.
 sửa được. Một bảng thuật ngữ bảo vệ tên kênh, nhà tài trợ và các câu đùa nội bộ khỏi bị dịch.
 Lồng tiếng dùng TTS cục bộ với các giọng có thể nghe thử.
 
-**Tăng tốc GPU cục bộ.** CUDA cho phát hiện và chuyển giọng nói thành văn bản, mã hóa video
-bằng phần cứng qua NVENC/AMF/QSV (tự phát hiện, có dự phòng CPU), và LLM chạy trên GPU qua Ollama.
+**Tăng tốc GPU cục bộ.** Phát hiện và chuyển giọng nói thành văn bản qua CUDA trên card NVIDIA
+và qua DirectML trên card AMD và Intel, mã hóa video bằng phần cứng qua NVENC/AMF/QSV (tự phát
+hiện, có dự phòng CPU), và LLM chạy trên GPU qua Ollama.
 
 <a id="features"></a>
 
@@ -247,7 +268,8 @@ bằng phần cứng qua NVENC/AMF/QSV (tự phát hiện, có dự phòng CPU),
 - **Phát hiện clip đa phương thức**: các khoảnh khắc được chấm điểm 0–100 bằng cách kết hợp
   lời nói, độ hào hứng trong âm thanh, hoạt động hình ảnh, phản ứng trên màn hình và sức mạnh
   của phần mở đầu/cao trào. Mọi clip vượt ngưỡng chất lượng đều được giữ lại, không có giới
-  hạn tùy tiện.
+  hạn tùy tiện. Muốn ít hơn? Đặt **Max clips** (số clip tối đa) cho video, và chỉ những clip
+  điểm cao nhất được tạo.
 - **Theo dõi khuôn mặt theo người nói**: nhận diện tư thế YOLOv8 giữ nhân vật ở chính giữa,
   và trong cảnh quay nhóm, khung hình đi theo **người thực sự đang nói**, do bộ nhận diện
   người nói TalkNet quyết định dựa trên cả khuôn mặt lẫn âm thanh chứ không dựa vào chuyển
@@ -256,6 +278,12 @@ bằng phần cứng qua NVENC/AMF/QSV (tự phát hiện, có dự phòng CPU),
 - **Chế độ podcast**: với cảnh quay nhiều camera, mỗi cảnh có khung cắt ổn định riêng trên
   người mà TalkNet nghe thấy đang nói, và khung cắt đổi đúng tại khung hình camera chuyển cảnh, không lia.
   Trong một cảnh dài, khung cắt chuyển sang người nói mới nếu họ nói từ một giây trở lên; một tiếng cười ngắn thì không.
+- **Two people** (hai người): giữ cả hai người trên màn hình, người trên người dưới, thay vì
+  chuyển sang người đang nói. Phụ đề nằm giữa hai khuôn mặt. Đánh dấu ô này, ngay cạnh Podcast.
+- **Gaming / Reaction** (game / reaction): webcam của streamer cùng với game hoặc video họ đang
+  reaction, trong một trong mười hai bố cục. Bạn chọn bố cục ngay trên khung hình của chính
+  video, và ứng dụng có thể ghi nhớ nó cho từng nhà sáng tạo. Xem
+  [docs/GAMING.md](../../docs/GAMING.md).
 - **Vertical Live** (Live dọc): cho buổi livestream vốn đã ở dạng dọc khi phát (live dọc của
   YouTube, Twitch Dual Format, Streamlabs Dual Output, một buổi live Instagram hoặc TikTok đã
   tải về). Giữ nguyên bố cục 9:16 của buổi stream, bỏ qua theo dõi khuôn mặt, và vẫn chọn
@@ -280,7 +308,9 @@ bằng phần cứng qua NVENC/AMF/QSV (tự phát hiện, có dự phòng CPU),
   vị trí, số từ mỗi dòng, chữ hoa/thường, hoặc tắt). Sửa lỗi chuyển giọng nói thành văn bản
   từng dòng trước khi xuất. Khi có hai người nói, phụ đề của người thứ hai có thể dùng màu
   khác, và câu nào bị gán sai có thể đổi bằng tay.
-- **Chat chỉnh sửa bằng AI** (sẽ quay lại trong một bản cập nhật sau): mô tả chỗ chưa ổn bằng lời thường và nó sẽ dựng lại.
+- **Chỉnh sửa qua chat**: khi đang mở một clip trong trình chỉnh sửa, hãy nói với AI Chat cần
+  đổi gì, chẳng hạn *"cắt bỏ 3 giây đầu"*, *"cho nhanh gấp đôi"* hoặc *"thêm tiêu đề"*, và thay
+  đổi hiện ngay trên dòng thời gian. Nhấn Ctrl+Z để hoàn tác.
 - **AI Chat** (trước đây là Ask Clips Kitty): bảng trò chuyện nằm bên cạnh mọi trang, giống một tiện ích trò chuyện trong VS Code (đóng nó lại thì nút AI Chat ở góc trên bên phải hoặc Ctrl+Alt+I sẽ mở lại). Nói điều bạn muốn
   trong một câu, chẳng hạn *"cắt clip buổi stream này, nhớ có đoạn tôi chết dưới tay boss, phụ
   đề to màu vàng"*, và nó sẽ đưa video vào hàng đợi, chỉ cho bộ chọn clip biết cần tìm gì và
@@ -290,17 +320,36 @@ bằng phần cứng qua NVENC/AMF/QSV (tự phát hiện, có dự phòng CPU),
 - **Hồ sơ nhà sáng tạo**: theo thời gian, ứng dụng học về từng nhà sáng tạo để chọn clip và
   đặt tiêu đề tốt hơn. Mọi thứ nằm trên máy tính của bạn, và bạn có thể xem, sửa hoặc xóa sạch.
 - **Đăng đa ngôn ngữ**: 19 ngôn ngữ, có bước xem lại trước khi gắn cứng bất cứ thứ gì.
-- **Lồng tiếng bằng AI**: chuyển văn bản thành giọng nói cục bộ, nghe thử giọng cho từng ngôn ngữ.
+- **Lồng tiếng bằng AI**: chuyển văn bản thành giọng nói cục bộ, với các giọng bạn có thể nghe thử
+  trước. Tiếng Nhật, tiếng Hàn, tiếng Thái và tiếng Filipino cần ứng dụng giọng nói của riêng bạn
+  hoặc một giọng trực tuyến.
+- **Giọng thuyết minh**: gõ kịch bản trong trình chỉnh sửa, và nó được đọc lên trong clip của
+  bạn, kèm phụ đề khớp theo từng từ. Giọng có sẵn miễn phí và chạy trên PC của bạn. Bạn cũng có
+  thể dùng Voicebox hoặc VoiceStudio của mình, hay giọng của ElevenLabs và OpenRouter bằng khóa
+  của riêng bạn.
 - **Xuất video dài**: clip 16:9, video tổng hợp khoảnh khắc hay, hoặc bản dựng stream đã bỏ
   đoạn trùng lặp. Mô tả của video tổng hợp có **mốc thời gian chương**, để người xem nhảy giữa
   các khoảnh khắc trên YouTube.
 - **Hồ sơ watermark và thương hiệu**: thiết lập mặc định cho từng nhà sáng tạo được áp dụng
   tự động.
 - **Trình quản lý mô hình**: đổi "bộ não" AI ngay trong ứng dụng; tải về, gỡ bỏ và chuyển đổi
-  mô hình với thanh tiến trình, không cần terminal.
+  mô hình với thanh tiến trình, không cần terminal. Bạn đang dùng LM Studio, Jan hay
+  llama-server rồi? Ứng dụng có thể dùng luôn (Settings → Advanced settings, cài đặt nâng cao).
+- **Tệp nằm trên ổ đĩa bạn chọn**: Settings chuyển clip, video gốc và mô hình AI của bạn sang ổ
+  đĩa khác, và kiểm tra từng tệp trước khi chuyển hẳn sang chỗ mới.
 - **Đăng lên YouTube từ cửa sổ Publish**: tiêu đề, mô tả, thẻ, ảnh thu nhỏ, danh sách phát,
   đối tượng người xem và chế độ hiển thị, rồi tải lên ngay hoặc lên lịch. Tùy chọn, mặc định
   tắt, và dùng khóa Google API của chính bạn.
+- **Kênh và thư mục đang theo dõi**: video mới trên một kênh YouTube, Twitch hoặc Kick được tự
+  động cắt thành clip, và các bản ghi hình mà OBS hoặc Streamlabs lưu vào một thư mục cũng vậy.
+  Clip cũng có thể được tự động đăng. Bản ghi hình của bạn không bao giờ bị di chuyển, thay đổi
+  hay xóa. Xem [docs/WATCHED-FOLDERS.md](../../docs/WATCHED-FOLDERS.md).
+- **Clipto Mining**: nhiều nhà sáng tạo trả tiền cho clip cắt từ stream của họ. Bật tính năng này
+  cho một kênh bạn đang theo dõi, và với mỗi video mới, Clips Kitty tự tìm chiến dịch của nhà
+  sáng tạo, tham gia, tạo và đăng clip, rồi nộp liên kết của từng bài đăng. Nó hoạt động với các
+  chiến dịch trên Content Rewards, cần WoopSocial cùng Chrome hoặc Edge, và tắt cho đến khi bạn
+  bật lên. Clips Kitty không lấy phần nào. Xem
+  [docs/CLIPTO-MINING.md](../../docs/CLIPTO-MINING.md).
 - **Phản hồi trong ứng dụng**: báo lỗi kèm thông tin chẩn đoán tự thu thập, không cần tài khoản.
 - **Giao diện dễ tiếp cận**: điều hướng bằng bàn phím, hỗ trợ giảm chuyển động, phông chữ và
   cỡ chữ tùy chỉnh.
@@ -315,7 +364,7 @@ nghĩ" nhiều hơn hoặc ít hơn so với danh sách tính năng gợi ý, đ
 | Nội dung | Nó xử lý ra sao |
 |---|---|
 | **IRL, just chatting, podcast, vlog, phỏng vấn** | Đây là thứ nó được tinh chỉnh cho và được thử trên các buổi stream thật trước mỗi bản phát hành |
-| **Game và video reaction** | Khi bật **Gaming / Reaction** (Game / Reaction): webcam ở một nửa, game hoặc video được reaction ở nửa kia, được kiểm tra trên chính khung hình của video trước khi xử lý ([docs/GAMING.md](../../docs/GAMING.md)). Streamer là người đang nói, không bao giờ là khuôn mặt to nhất. Nếu không bật, khung hình có thể đi theo một nhân vật trong game. Chỉ dành cho người thật trên camera, không hỗ trợ VTuber |
+| **Game và video reaction** | Khi bật **Gaming / Reaction** (Game / Reaction): webcam cùng với game hoặc video được reaction, theo bố cục bạn chọn, được kiểm tra trên chính khung hình của video trước khi xử lý ([docs/GAMING.md](../../docs/GAMING.md)). Streamer là người đang nói, không bao giờ là khuôn mặt to nhất. Nếu không bật, khung hình có thể đi theo một nhân vật trong game. Chỉ dành cho người thật trên camera, không hỗ trợ VTuber |
 | **Trận đấu thể thao** | Khi bật **Sports** (Thể thao): làm cho các buổi phát sóng có bảng tỉ số và bình luận, nơi bàn thắng và các pha ghi điểm bóng rổ được xác định chắc chắn. Cảnh quay của câu lạc bộ hoặc bằng điện thoại thường không có cả hai: clip của chúng đi theo quả bóng, còn bàn thắng lấy từ các sự kiện trận đấu bạn dán vào, ví dụ thẻ bàn thắng từ ứng dụng của câu lạc bộ ([docs/SPORTS.md](../../docs/SPORTS.md)) |
 | **Thứ mà video reaction đang phản ứng** | Clip vẫn được chọn dựa trên những gì được *nói ra*, nên một khoảnh khắc trong video được xem mà không ai bình luận thì nó không thấy được |
 
@@ -385,7 +434,7 @@ thanh tiến trình. Vậy là: một lần tải, một cú nhấp đúp, một
 offline.
 
 > Lần đầu chạy, Windows sẽ cảnh báo rằng ứng dụng chưa được ký. Nhấn
-> *Thông tin thêm → Vẫn chạy*. Chứng chỉ ký số đã có trong kế hoạch.
+> *Thông tin thêm → Vẫn chạy*. Bản trên Microsoft Store đã được ký và không hiện cảnh báo nào.
 
 <a id="from-source"></a>
 
@@ -404,6 +453,14 @@ py -m pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download
 py -m pip install -r requirements.txt
 py scripts/fetch_ffmpeg.py        # FFmpeg 8.1.2, trừ khi bản của bạn là 5.1 trở lên
 py scripts/fetch_editor.py        # trình chỉnh sửa bên trong Clips Kitty, khoảng 165 MB
+# Bộ cài đặt cũng có sẵn những thứ này. Thiếu thứ nào thì ứng dụng vẫn chạy, chỉ thiếu tính năng của thứ đó:
+py scripts/fetch_asd_model.py         # bám theo người đang nói, 63 MB
+py scripts/fetch_kokoro.py            # giọng có sẵn để lồng tiếng và thuyết minh, 354 MB
+py scripts/fetch_hyperframes.py       # hoạt ảnh; cần Node 22.19 trở lên
+py scripts/fetch_voice_model.py       # phụ đề của người nói thứ hai có màu riêng
+py scripts/fetch_panns.py             # nghe được âm thanh trong game, như tiếng súng
+py scripts/fetch_basketball_model.py  # tìm quả bóng trong bóng rổ
+py scripts/fetch_quickjs.py           # chỉ dành cho cài đặt cookie YouTube, 2 MB
 
 cd ui
 npm install
@@ -495,8 +552,8 @@ chúng có chọn khoảnh khắc tốt hơn không. Việc lấp khoảng trố
 Bất cứ thứ gì Ollama phục vụ đều dùng được, và chuyển đổi chỉ cần một cú nhấp. Phần dịch có
 thể dùng mô hình *khác* với phần cắt clip. Đặt `llm.translation_model`.
 
-<a id="ai-chat-needs-a-model-that-can-use-tools"></a>
 <a id="the-text-box-at-the-bottom-needs-gemma-4"></a>
+<a id="ai-chat-needs-a-model-that-can-use-tools"></a>
 
 ### AI Chat cần một mô hình biết dùng công cụ
 
@@ -561,6 +618,9 @@ Tiếng Anh · Tiếng Tây Ban Nha · Tiếng Bồ Đào Nha (Brazil) · Tiến
 Tiếng Hindi · Tiếng Indonesia · Tiếng Nhật · Tiếng Nga · Tiếng Ả Rập · Tiếng Trung (Giản thể) ·
 Tiếng Việt · Tiếng Filipino · Tiếng Thổ Nhĩ Kỳ · Tiếng Urdu · Tiếng Bengali · Tiếng Thái ·
 Tiếng Hàn · Tiếng Ý
+
+Để lồng tiếng Nhật, tiếng Hàn, tiếng Thái hoặc tiếng Filipino, bạn cần ứng dụng giọng nói của
+riêng mình hoặc một giọng trực tuyến: các giọng có sẵn không nói được những tiếng này.
 
 Thêm một ngôn ngữ chỉ là thêm một dòng trong `multilingual/languages.py` cùng một tệp locale
 trong `ui/src/renderer/src/locales/`. Bộ dịch và bộ ghi phụ đề không phụ thuộc vào ngôn ngữ.
@@ -686,9 +746,9 @@ phân loại video là Short dựa trên tỉ lệ khung hình và độ dài.
 
 Cũng tắt theo mặc định. Bật nó trong **Settings → Publish through WoopSocial** (Cài đặt →
 Đăng qua WoopSocial) và trong cửa sổ **Publish** (Đăng) của một clip (ở trang Clips hoặc
-trong trình chỉnh sửa), chọn các nền tảng — hoặc nhấn **Everywhere** (Mọi nơi) — và một lần
-tải lên sẽ đến YouTube, TikTok, Instagram, Facebook, X, Threads, LinkedIn, Pinterest và
-Bluesky cùng lúc. **Publish all** (Đăng tất cả) ở trang Clips xử lý cả một loạt, giãn cách
+trong trình chỉnh sửa), bạn chọn các nền tảng, và một lần tải lên sẽ đến YouTube, TikTok,
+Instagram, Facebook, X, Threads, LinkedIn và Pinterest cùng lúc. Muốn đăng lên Bluesky thì cần
+Upload-Post, xem bên dưới. **Publish all** (Đăng tất cả) ở trang Clips xử lý cả một loạt, giãn cách
 ra để cả chục clip không lên cùng một giây.
 
 Tính năng này **không chạy cục bộ**. Clip và thông tin của nó được gửi tới một dịch vụ đăng
@@ -731,7 +791,37 @@ pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytor
 
 **Card nào dùng được GPU:** dòng GTX 16, dòng RTX 20, và mọi dòng mới hơn, kể cả dòng RTX 50.
 
-**Chuyển giọng nói thành văn bản trên GPU** còn cần cuBLAS 12 của NVIDIA: engine của Whisper
+**Card AMD và Intel** không cần thiết lập gì trong ứng dụng đã cài. Việc theo dõi khuôn mặt,
+nhận ra ai đang nói và nghe âm thanh trong game chạy trên card qua DirectML, phần AI của DirectX
+mà các game vẫn dùng. Mô hình AI cũng chạy trên card qua Ollama, và mã hóa video cũng vậy. Phần
+chuyển giọng nói thành văn bản chạy trên card sau khi tải mô hình của nó (1,95 GB; trình hướng
+dẫn cài đặt sẽ đề nghị tải, và trong Settings cũng có, ở mục Setup); trước đó nó chạy trên bộ xử
+lý. Nếu card gặp lỗi giữa chừng, video đó sẽ chạy tiếp trên bộ xử lý. Những card này do chính
+người đang dùng chúng thử nghiệm, nên một báo cáo gửi từ ứng dụng cho biết kết quả ra sao sẽ
+rất có ích.
+
+Nếu bạn chạy từ mã nguồn trên một trong các card này, hãy tạo bản DirectML của các mô hình một
+lần, rồi cuối cùng thay bằng ONNX Runtime của Microsoft:
+
+```bash
+pip install --no-deps --require-hashes -r requirements-export.txt
+python scripts/export_vision_onnx.py
+pip uninstall -y onnxruntime onnxruntime-directml
+pip install --no-deps --require-hashes -r requirements-directml.txt
+```
+
+Card Intel Arc hoặc Core Ultra có thể dùng bản **XPU** của PyTorch thay cho cách trên, nhưng chỉ
+khi chạy từ mã nguồn. Khi đó phần theo dõi, phản ứng và âm thanh trong game chạy trên card, còn
+chuyển giọng nói thành văn bản vẫn ở trên bộ xử lý:
+
+```bash
+pip uninstall torch torchvision -y
+pip install torch==2.13.0 torchvision==0.28.0 --index-url https://download.pytorch.org/whl/xpu
+```
+
+Nếu PC có cả hai loại, card NVIDIA được ưu tiên.
+
+**Chuyển giọng nói thành văn bản trên card NVIDIA** còn cần cuBLAS 12 của NVIDIA: engine của Whisper
 (CTranslate2) là bản dựng cho CUDA 12, còn PyTorch cho CUDA 13 ở trên chỉ có cuBLAS 13.
 `pip install -r requirements.txt` sẽ cài nó (`nvidia-cublas-cu12`), và ứng dụng đã cài cũng
 mang theo nó, nên không cần CUDA toolkit. Nếu thiếu, phần chuyển giọng nói thành văn bản sẽ
@@ -744,10 +834,6 @@ chỉ riêng bước phát hiện.
 
 Hãy dùng index `cu130` ở trên, đừng dùng bản cũ hơn. Các bản CUDA cũ không có mã cho card đời
 mới, và khi đó ứng dụng sẽ chạy bằng CPU trên phần cứng lẽ ra phải nhanh.
-
-Người dùng GPU AMD: theo dõi khuôn mặt và chuyển giọng nói thành văn bản chạy trên CPU trên
-Windows, vẫn hoạt động đầy đủ, chỉ chậm hơn. GPU của bạn vẫn được dùng để mã hóa video qua AMF
-và cho LLM qua Ollama, vốn tự hỗ trợ AMD.
 
 **Giải mã video** đi qua FFmpeg có tăng tốc phần cứng thay vì OpenCV, cho cả lượt theo dõi lẫn
 lúc render. Đọc các khung hình mẫu theo cách này chỉ tốn khoảng một phần mười CPU so với giải
@@ -831,6 +917,10 @@ python -m clipskitty_sdk run quarkbloom-bursts --sample
 
 Clips Kitty 2.1.0 là bản phát hành đầu tiên chạy được plugin, và đi kèm SDK 1.3.0.
 
+Để viết plugin cùng AI, hãy mở thư mục mới trong Claude Code, Codex hoặc một trợ lý lập trình AI
+khác và nói game của bạn hiện những gì. Tệp `AGENTS.md` trong đó cho trợ lý biết plugin hoạt động
+ra sao, cách đo trên bản ghi hình của bạn và các quy tắc cần theo.
+
 **[Pipeline game đầu tiên của bạn](../../docs/developers/first-game-pipeline.md)** tiếp tục từ
 đó, từng bước một, cho đến khi có một plugin được cài trong Clips Kitty và được liệt kê trong
 Marketplace của nó. [Sổ tay tín hiệu](../../docs/developers/signals-cookbook.md) có các công
@@ -908,6 +998,13 @@ dõi job, đọc các clip nó đã chọn, xuất một clip.
 claude mcp add clips-kitty -- python main.py mcp
 ```
 
+Gemini CLI của Google kết nối chỉ bằng một lệnh (cần Clips Kitty cài từ trình cài đặt, không phải
+bản Microsoft Store):
+
+```bash
+gemini extensions install https://github.com/ColinGPT9/clips-studio
+```
+
 Trong bản đã cài, tệp thực thi của engine là `api.exe` (trong thư mục `resources\backend` của
 ứng dụng), nên lệnh ở đó là `api.exe mcp`.
 
@@ -959,7 +1056,8 @@ Tài liệu về đóng gói và phát hành:
 - **[docs/DOCKER.md](../../docs/DOCKER.md)**: chạy engine mà không cần tự cài Python, FFmpeg và
   PyTorch
 - **[PRIVACY](https://colingpt9.github.io/clips-studio/privacy.html)**: ứng dụng lưu gì và những
-  gì có thể rời khỏi máy của bạn (nói ngắn gọn: không gì cả, trừ khi bạn gửi báo cáo lỗi)
+  gì có thể rời khỏi máy của bạn (nói ngắn gọn: không có gì về bạn cả, còn clip thì chỉ khi bạn
+  đăng chúng hoặc bật một tính năng gửi chúng đi)
 
 <a id="changelog-known-issues-roadmap"></a>
 
@@ -1047,3 +1145,5 @@ Cảm ơn tất cả mọi người đã gắn sao, chia sẻ, báo lỗi và d�
     <img alt="Lịch sử sao GitHub của Clips Kitty" src="https://api.star-history.com/chart?repos=ColinGPT9/clips-studio&amp;type=date" />
   </picture>
 </a>
+
+Giọng thuyết minh chạy trên CPU để làm video, không bắt buộc: [cài đặt Kokoro cục bộ](../../docs/LOCAL_NARRATION.md). Công cụ riêng này không cần gói đăng ký hay khóa của nhà cung cấp nào.
