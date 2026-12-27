@@ -62,7 +62,8 @@ themselves.
   video, takes what the clips should be about and how they should look, or clips a
   video the user attaches. On the PC it needs a Gemma 4 model (`gemma4:e4b`, or
   `gemma4:e2b` under 6 GB of VRAM), installed from the Models page, or the cloud
-  model the user chose.
+  model the user chose. With a clip open in the editor it also edits it on a clear
+  ask: cut a stretch, change the speed or the volume, mute, add a title.
 - **Posts, if asked**: clips go to nine platforms at once through a publishing
   service the user connects, now, on a schedule, or hands-off for a watched
   channel.

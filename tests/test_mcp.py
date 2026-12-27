@@ -613,6 +613,14 @@ def test_set_clip_text_with_nothing_to_change_calls_nothing(monkeypatch):
     assert _call("set_clip_text", {"clip_id": 3})["content"][0]["text"].startswith("Nothing changed")
 
 
+def test_set_clip_text_never_empties_a_clips_name(monkeypatch):
+    """An AI app that wants a title off the video must not take the clip's name off in the Library."""
+    monkeypatch.setattr(mcp, "_request", lambda *a, **k: pytest.fail("the engine was asked"))
+    for title in ("", "  "):
+        text = _call("set_clip_text", {"clip_id": 3, "title": title, "description": "x"})["content"][0]["text"]
+        assert text.startswith("Nothing changed")
+
+
 def test_set_clip_text_names_a_missing_clip(monkeypatch):
     import urllib.error
 

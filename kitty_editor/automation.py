@@ -36,6 +36,13 @@ def command(exe: str) -> list[str]:
     return [exe, "--mcp", "headless"]
 
 
+def window_command(exe: str) -> list[str]:
+    """How the editor's MCP server is started in front of a window: it finds
+    the window by CONCAT_API_ADDRESS and CONCAT_API_TOKEN (AI Chat's edits,
+    kitty_editor/chat_tools.py)."""
+    return [exe, "--mcp", "window"]
+
+
 def _no_window() -> dict:
     """No console window flashes up on Windows."""
     return {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
@@ -61,26 +68,31 @@ class Session:
 
     `roots` are the folders it may write in and read media from (it keeps to
     the person's home folder otherwise); what it logs goes to `log_path`.
-    Any failure stops the process: nothing is left running."""
+    Any failure stops the process: nothing is left running.
 
-    def __init__(self, exe: str, roots, log_path: Path, timeout: float = CALL_TIMEOUT):
+    `argv` and `env` start it another way (chat_tools.py): `env` is then the
+    process's whole environment, taken as it is."""
+
+    def __init__(self, exe: str, roots, log_path: Path, timeout: float = CALL_TIMEOUT, *,
+                 argv: list[str] | None = None, env: dict | None = None):
         self.timeout = timeout
         self._n = 0
         self._lines: queue.Queue = queue.Queue()
-        env = dict(os.environ)
-        env["CONCAT_MCP_ROOTS"] = os.pathsep.join(str(Path(r)) for r in roots)
-        # Clips Kitty's own process: the fork takes its kittyPatch only from
-        # an editor started so (never from AI apps on this PC).
-        env[HOST_ENV] = "1"
-        # Its models, voices and sounds, when they moved with the data folder.
-        from core import paths
+        if env is None:
+            env = dict(os.environ)
+            env["CONCAT_MCP_ROOTS"] = os.pathsep.join(str(Path(r)) for r in roots)
+            # Clips Kitty's own process: the fork takes its kittyPatch only from
+            # an editor started so (never from AI apps on this PC).
+            env[HOST_ENV] = "1"
+            # Its models, voices and sounds, when they moved with the data folder.
+            from core import paths
 
-        paths.editor_env(env)
+            paths.editor_env(env)
         Path(log_path).parent.mkdir(parents=True, exist_ok=True)
         self._log = open(log_path, "a", encoding="utf-8", errors="replace")
         try:
             self._proc = subprocess.Popen(
-                command(exe), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self._log,
+                argv or command(exe), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self._log,
                 text=True, encoding="utf-8", errors="replace", env=env, **_no_window())
         except OSError as e:
             self._log.close()
@@ -138,7 +150,12 @@ class Session:
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
         return result
 
-    def tool(self, tool_name: str, **arguments) -> dict:
+    def tools(self) -> list[dict]:
+        """The editor's own list of its tools (tools/list), as it gives it."""
+        found = self._rpc("tools/list", {}).get("tools")
+        return [t for t in found or () if isinstance(t, dict) and isinstance(t.get("name"), str)]
+
+    def tool(self, tool_name: str, /, **arguments) -> dict:
         """One of the editor's tools, by its name in the editor's docs/MCP.md.
         What it answers as a dict; EditorError with the editor's own sentence
         when it refuses."""
@@ -157,6 +174,9 @@ class Session:
         if result.get("isError"):
             raise EditorError(f"{tool_name}: {str(out.get('text') or out)[:300]}")
         return out
+
+    def ended(self) -> bool:
+        return self._proc.poll() is not None
 
     def kill(self) -> None:
         try:

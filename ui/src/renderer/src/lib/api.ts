@@ -601,6 +601,12 @@ export const api = {
       /** The plan card has channels to tick: the app writes the reply
        *  (assistantChat.ts planLine), after what else was done. */
       plan_line?: { before: string }
+      /** Edited the open project: Ctrl+Z this often undoes it. */
+      edit_line?: { steps: number }
+      /** The reply line by line when the app wrote it, or a line of it: what
+       *  was done in the open project, or that no video is open to edit
+       *  (assistantChat.ts editSaid). */
+      said?: { text: string; values?: Record<string, string> }[]
       /** The plan for the next message (assistantChat.ts historyFor). */
       plan_note?: string
     }>('/agent/chat', {

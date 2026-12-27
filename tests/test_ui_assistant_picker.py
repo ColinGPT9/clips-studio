@@ -398,7 +398,7 @@ def test_nothing_is_asked_while_the_list_shown_is_not_the_model_in_uses():
 def test_ai_chats_refusals_are_the_sentence_alone():
     api = (UI / "lib" / "api.ts").read_text(encoding="utf-8")
     for path in ("'/agent/chat'", "'/agent/model'"):
-        assert "plainRequest<" in api[:api.index(path)][-900:], path
+        assert "plainRequest<" in api[:api.index(path)][-1300:], path
 
 
 def test_the_local_server_section_uses_a_typed_key_and_keeps_a_running_test():

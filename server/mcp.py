@@ -737,6 +737,8 @@ def _set_clip_text(args: dict) -> str:
         body["hashtags"] = [str(h).strip() for h in raw if str(h).strip()]
     if not body:
         return "Nothing changed: pass a title, a description or hashtags."
+    if not body.get("title", "x").strip():
+        return "Nothing changed: a clip's name can't be empty. This is its name in the Library, not a title shown in the video."
     try:
         clip = _request("PATCH", f"/clips/{clip_id}", body)
     except urllib.error.HTTPError as e:
@@ -1530,7 +1532,9 @@ def _remove_animations(args: dict) -> str:
         count = int(editor.get("count") or 0)
         if count:
             names = [str(n).removeprefix("Animation: ") for n in editor.get("names") or ()]
-            what = (f'"{names[0]}"' if len(names) == 1 and which != "all" else f"{count} animation(s)")
+            what = (f'"{names[0]}"' if len(names) == 1 and which != "all" else
+                    f'the animation "{names[0]}"' if len(names) == 1 else
+                    f"{count} animations ({', '.join(names)})" if names else f"{count} animation(s)")
             return (f"Removed {what} from the editor project of {_clip_named(clip_id, editor)}."
                     f"{_GONE.get(editor.get('applied'), '')} The clip's video loses it the next time you "
                     f"save in the editor.{_layers_line(editor.get('layers'))}")

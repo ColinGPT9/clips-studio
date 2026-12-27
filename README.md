@@ -218,7 +218,8 @@ capped, and can be switched off.
 clip on a timeline: cuts, mutes, volume, fades, speed, captions, music, colour looks,
 titles and images over the video. Voice-overs from a script, and subtitles and dubbing in other
 languages, are there too.
-The AI edit chat comes back in a later update. Animations, added by hand or with AI Chat, sit on the same timeline as their own layers.
+AI Chat can edit the open project too: ask it to cut a stretch, change the speed or the volume, or
+add a title. Animations, added by hand or with AI Chat, sit on the same timeline as their own layers.
 
 **Long-form processing.** An opt-in 16:9 path using the same analysis: horizontal
 clips, X/Twitter-length cuts, a best-of highlight reel, or the full stream with dead
@@ -282,8 +283,9 @@ with CPU fallback), and the LLM on GPU through Ollama.
   position, words per line, casing, or off). Fix a transcription mistake line by line
   before export. With two people talking, the second speaker's captions can take
   another colour, and one it gets wrong can be switched by hand.
-- **AI edit chat** (coming back in a later update): describe what's wrong in plain
-  language and it re-edits.
+- **Edit by asking**: with a clip open in the editor, tell AI Chat what to change, such as
+  *"cut the first 3 seconds"*, *"make it twice as fast"* or *"add a title"*, and it happens
+  on the timeline at once. Ctrl+Z takes it back.
 - **AI Chat** (formerly Ask Clips Kitty): the chat panel beside every page, like a chat
   extension in VS Code (close it, and the AI Chat button at the top right or Ctrl+Alt+I
   brings it back). Say what you want in a sentence, such as *"clip this stream, make sure you include when I died to the boss,

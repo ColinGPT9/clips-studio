@@ -2092,6 +2092,26 @@ not be read: they are checked when the button is pressed. For such a plan the re
 app's own line, with `plan_line: {"before"}` (what else the reply did) so the window can say
 it in its language. A platform with one connected channel has nothing to tick.
 
+On the Editor page, with a project open there, the box also offers three of the editor's own tools
+(`clip_update` for the volume and the mute, `clip_speed`, `title_add`), read live from the editor's MCP server
+(`kitty_editor/chat_tools.py`), and `cut_out` (`from` and `to`, in seconds of the video as it was when the
+person asked): the engine makes that cut with the editor's `clips_split` and `clips_remove`, whole or not at all.
+While the video has a title there are two more (`kitty_editor/chat_titles.py`): `title_change` (`title`, and any of `words`,
+`color`, `size`, `place`, `start`, `seconds`) and `title_remove` (`title`), each one undo step made with the editor's `edit_apply`
+or `clips_remove`. With several titles and none named in the message, the reply asks which one and nothing changes.
+Before a tool for titles or animations runs, the model is asked once what the message is about, so an animation never goes for a title.
+Before the first cut the model is asked once which part the message names, and a cut on the wrong side of it is not made. "Undo that" is done by the app with that
+server's `edit_undo`: one or two short questions to the model first sort what the message asks for. They are not in Clips Kitty's own MCP
+server: outside agents use the editor's server through Settings, Connect AI apps. The engine fills
+in the project's `path`; the model never sees it. A reply that edited the project has
+`edit_line: {"steps"}`: how many times Ctrl+Z in the editor takes it back. Once one of these tools ran,
+the app writes the reply from the project before and after it, never the model: `said` has its lines
+(`{"text", "values"}`, `{name}` in the text stands for a value) so the window can say them in its
+language, and `reply` the same in English. In the reply's `steps`
+these tools' `result` is a plain sentence, not their data. An edit the editor did not answer in
+time is never reported as refused: the project is read again, and when that does not settle it the
+reply says to look at the project.
+
 With a `schedule_clips_plan` plan the reply also has `plan_note`, the card in the tool's own
 terms without its channel. Sent back as `plan` on that reply's history entry, it lets the next
 message change the plan and keep the rest.

@@ -3795,6 +3795,34 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
         worker.notify()
         broadcaster.publish({"type": "queue"})
 
+    from kitty_editor import chat_tools
+
+    edit_desk = chat_tools.Desk()
+
+    def editor_edits(body: AgentIn, log_dir: Path):
+        """The editor's own tools for one AI Chat message, and what the model
+        is told about them: only from the Editor page, for the project the
+        editor shows. (None, "") anywhere else: nothing starts and the prompt
+        is as it was. A failure costs the tools, never the chat."""
+        from core import binaries
+        from server.agent import _OPEN_CLIP, editor_project, names_another_clip
+
+        try:
+            bridge = getattr(app.state, "live_bridge", None)
+            shown = ((bridge.status().get("shown") or {}) if bridge is not None else {}).get("project_id")
+            project = editor_project(body.context or "", shown)
+            if project is None:
+                return None, ""
+            if names_another_clip(body.context or "", body.message):
+                opened = _OPEN_CLIP.search(body.context or "")
+                return None, chat_tools.OTHER_CLIP.format(open=f", clip {opened.group(1)}" if opened else "")
+            edits, note = edit_desk.open(bridge, data_dir, project, binaries.editor_exe(),
+                                         log_dir / "editor-chat.log")
+            return edits, edits.facts if edits is not None else note
+        except Exception:
+            traceback.print_exc()
+            return None, ""
+
     @app.post("/agent/chat")
     def agent_chat(body: AgentIn):
         """One exchange with the assistant."""
@@ -3805,13 +3833,16 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             NO_CLIP_CHOSEN,
             OPEN_ATTACHED,
             PLAN_LINE,
+            READ_ONLY,
             added_before,
             aim_at_open_clip,
             animation_failure,
             apart_from_plans,
             box_tools,
+            changed_something,
             clip_unchosen,
             guarded_call,
+            no_video_open,
             plan_note,
             refusal_text,
             run,
@@ -3849,11 +3880,26 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                         "attachment": {"state": "refused", "name": att.name_of(body.attachment.path),
                                        "seconds": 0, "reason": e.reason}}
         # What happened to it in this exchange, and the job it became.
-        held: dict = {"outcome": None, "job": None, "open": None, "voiceover": None}
+        held: dict = {"outcome": None, "job": None, "open": None, "voiceover": None, "line": ""}
+        # The editor's own tools, for the project open on the Editor page
+        # (kitty_editor/chat_tools.py); None everywhere else.
+        edits = None
 
         # The plan tool's structured items go to the window, which turns them
         # into a Confirm button; the model only needs to describe the plan.
         def call_tool(name: str, arguments: dict):
+            if edits is not None and name in edits.names:
+                if held["line"]:
+                    # "Getting it ready" is an animation's line.
+                    anim_runs.settle(held["line"])
+                return edits.call(name, arguments)
+            if edits is not None and name not in READ_ONLY:
+                text, structured = app_tool(name, arguments)
+                edits.window.own_tool_ran(changed_something([{"tool": name, "result": text}]), name)
+                return text, structured
+            return app_tool(name, arguments)
+
+        def app_tool(name: str, arguments: dict):
             if name == OPEN_ATTACHED:
                 # The window opens it (lib/editor.ts openInEditor, the Editor
                 # page's own "Edit a file"): the engine can't show the editor.
@@ -4081,6 +4127,10 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             failed = animation_failure(answer.get("steps") or [])
             if failed:
                 answer["animation_failed"] = failed
+            if edits is not None and edits.steps() and any(
+                    s.get("tool") in edits.names or s.get("tool") == "remove_animations" for s in answer.get("steps") or ()):
+                # The window says it, in its own language: Ctrl+Z, this often.
+                answer["edit_line"] = {"steps": edits.steps()}
             for step in answer.get("steps") or ():
                 if step.get("tool") == "queue_local_file" and isinstance(step.get("arguments"), dict):
                     step["arguments"].pop("path", None)
@@ -4152,7 +4202,18 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
             except Exception:  # only the line is lost, never the ask
                 traceback.print_exc()
                 pick_run = ""
+        held["line"] = pick_run
+        editing: dict = {}
+        from core import binaries
+
         try:
+            if attached is None:
+                edits, note = editor_edits(body, log_dir)
+                if edits is not None:
+                    tools, editing = [*tools, *edits.tools], {"editing": edits}
+                elif not note and no_video_open(body.context or "") and binaries.editor_exe():
+                    editing = {"shut": True}
+                facts = "\n".join(x for x in (facts, note) if x)
             if cloud:
                 from llm.registry import create_backend
 
@@ -4161,12 +4222,12 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 return finish(run_cloud(body.message, body.history, tools, call_tool,
                                         create_backend(agent_box.backend_config(box_spec)),
                                         context=body.context, facts=facts, log_dir=log_dir,
-                                        act_nudge=act_nudge))
+                                        act_nudge=act_nudge, **editing))
             return finish(run(
                 body.message, body.history, tools, call_tool, agent_box.ollama_host, model,
                 # Never below 16K: the tool list alone fills most of Ollama's 4K default.
                 num_ctx=max(16384, int(config["llm"].get("num_ctx") or 0)),
-                context=body.context, facts=facts, log_dir=log_dir, act_nudge=act_nudge,
+                context=body.context, facts=facts, log_dir=log_dir, act_nudge=act_nudge, **editing,
             ))
         except Exception as e:
             from llm.providers.base import LLMError
@@ -4195,6 +4256,8 @@ def create_app(config: dict, settings_path: Path) -> FastAPI:
                 return finish({"reply": why, "steps": steps, "plan": None, "model": box_spec})
             raise HTTPException(status, why) from e
         finally:
+            if edits is not None:
+                edits.close()
             if pick_run:
                 anim_runs.settle(pick_run)
 

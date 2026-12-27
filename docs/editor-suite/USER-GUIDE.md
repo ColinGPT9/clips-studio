@@ -376,6 +376,25 @@ With a clip open in the editor, ask **AI Chat** for an animation ("add a lower t
 - If an animation's file was deleted, the project still opens without it, and the bar says so.
 - The words inside an animation aren't translated in other language tabs.
 
+### Edits from AI Chat
+
+With a project open on the Editor page, you can ask **AI Chat** for simple edits, and they show in the editor at once:
+
+- **Cut:** "cut the first 3 seconds", "delete from 10 to 15 seconds", "cut everything after 20 seconds", "cut out 5 to 8 and 12 to 14", "keep only 4 to 9". "Cut 10 to 15" takes that stretch out and keeps the rest. The times always mean the video as it is when you ask, also for the second stretch. A cut is made whole or not at all.
+- **Speed and sound:** "make it 1.5x faster", "turn the volume down to 50%", "mute it". These change the whole video or a whole piece of it, not a stretch like "the last 5 seconds": for that, split it in the editor first and change that piece there.
+- **Titles:** "add a title that says LETS GO at the start". A title never makes the video longer: one that would run past the end is made shorter or moved back. You can change or remove a title by asking too: "make the title red and bigger", "move it to the top", "change the title to GG", "remove the title". With several titles, say the words of the one you mean.
+- **Undo:** "undo that" takes back everything the last changing reply did. If you changed something yourself since, it does nothing and tells you to press **Ctrl+Z** in the editor.
+
+The reply lists what really changed in the project ("Cut out 0-3 s. The video is now 18.9 s long."), so when you asked for two things and only one is listed, ask for the other again. Every reply that edited the project ends with how to take it back: **Ctrl+Z**, once or several times. It works right after the reply too, while the message box is empty. Captions and the game, webcam and overlay pieces of a gaming clip stay in step with a cut or a new speed.
+
+- Say exactly what you want, with times. "Make it better" gets a question back, and so does "make it 5 seconds shorter", which doesn't say which part should go. When it isn't clear which part should go and which should stay, nothing is cut and the reply gives you both ways to say it. A small AI model still gets an ask wrong now and then, so look at the result.
+- To split the video without cutting anything out, put the playhead there in the editor and press **Ctrl+B**: AI Chat doesn't do that one.
+- Zoom, effects, music, the look of the captions and finding quiet parts are done by hand in the editor. The project saves itself; press **Save** to put your changes in the clip in your Library.
+- It edits only the video open in the editor, on the language tab that shows. Name another clip by its number and it tells you to open that one first.
+- **No cuts or speed changes when something would be left behind.** A title later in the video, an animation, a voice-over or a dub stays where it is when the picture under it is cut, also by hand. If the project has one, AI Chat says so instead of cutting. With only a title in the way, say "remove the title" first. You can still make the cut by hand in the editor. So ask for cuts first, and titles and animations after.
+- If you change the project while it is working, it stops and asks you to try again. With the **Save** window open, during an export or while you drag something, it changes nothing and says why: close the window or let it finish, then ask again.
+- Settings → **Connect AI apps** can stay off: that switch is only for other AI apps.
+
 ### Posting from AI Chat
 
 Ask **AI Chat** to post or schedule clips ("post my best clip to YouTube and TikTok") and a card shows the plan: the clips, the times and where they go. Nothing is posted until you press **Schedule these** (or **Upload these**, when the plan has no times).
@@ -431,7 +450,6 @@ The old clip editor had a few tools that Clips Kitty Editor doesn't have yet. Th
 - **Swap speakers** for the second speaker's caption colour. Until then, change a caption's colour in the editor by hand.
 - **Plugin suggested edits** (Use, Take it back, Hide). Plugins' notes and ratings still show on the Clips page.
 - **Duck under voice** (music getting quieter while someone talks). Until then, set the music's volume by hand.
-- **The AI edit chat.** It comes back with typed edits in the editor.
 - **The old Publish tab's extras:** a different title and description for each platform, a first comment, each platform's status with refresh and retry, and the **Through** switch for choosing Upload-Post when both WoopSocial and Upload-Post are on. The **Publish** window sends with the clip's own title and description (through WoopSocial when both are on), and **Schedule** shows each post.
 
 **Sharpen** is already in the editor: add the **Sharpen** effect to the clip and set its amount.

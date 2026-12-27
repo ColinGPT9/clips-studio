@@ -46,7 +46,7 @@ import {
   type VoiceHostAsk
 } from './editorVoice'
 import { EDITOR_DATA_ENV } from './storageLocation'
-import { dropOutsideListing, hasOutside, startLiveBridge, type LiveView } from './editorLive'
+import { answerOf, dropOutsideListing, hasOutside, startLiveBridge, type LiveView } from './editorLive'
 
 const PROJECT_ID = /^[0-9a-f]{32}$/
 /** How long a start may take before the editor counts as not starting. */
@@ -1346,6 +1346,18 @@ export function setupEditor(options: Deps): void {
     const target = ed
     if (target?.ready && wantVisible && !target.software) await rpc(target, 'host.focus')
     return { ok: true }
+  })
+
+  // Ctrl+Z on the app's own page (AI Chat's message box, say): the editor's
+  // undo of its last step, with the keys left where they are.
+  ipcMain.handle('editor:undo', async (event) => {
+    if (!ownFrame(event)) return { ok: false }
+    const target = ed
+    if (!target?.ready || target.closing || !target.projectId || !wantVisible) return { ok: false }
+    const state = (await rpc(target, 'host.state', {}, 2000)).result as HostState | undefined
+    const rev = state?.project?.rev
+    if (typeof rev !== 'number') return { ok: false }
+    return { ok: answerOf(await rpc(target, 'host.live_undo', { path: target.projectDir, rev }, 5000)).ok }
   })
 
   ipcMain.handle('editor:blur', async (event, why: unknown) => {

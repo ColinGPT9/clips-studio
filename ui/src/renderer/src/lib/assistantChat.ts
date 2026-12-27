@@ -226,6 +226,41 @@ export function planLine(before: string, tr: (s: string) => string): string {
   return [before, line].filter(Boolean).join('\n\n')
 }
 
+/** The last line of a reply that edited the open project: how to take it
+ *  back in the editor. "" when nothing in the editor changed. */
+export function editLine(edit: { steps: number } | null | undefined, tr: (s: string) => string): string {
+  const steps = edit?.steps ?? 0
+  if (steps < 1) return ''
+  return steps === 1
+    ? tr('Ctrl+Z takes it back.')
+    : tr('Press Ctrl+Z {n} times to take it back.').replace('{n}', String(steps))
+}
+
+/** AI Chat's tools for the open project (kitty_editor/chat_tools.py). Their
+ *  names are not listed under a reply: its lines say what they did. */
+export const EDIT_TOOLS: ReadonlySet<string> = new Set([
+  'cut_out', 'clip_update', 'clip_speed', 'title_add', 'title_change', 'title_remove', 'edit_undo'
+])
+
+/** A reply the app wrote itself about the open project (server/agent.py
+ *  edit_reply): its lines in the window's language. "" when the reply is the
+ *  model's own. */
+export function editSaid(
+  said: { text: string; values?: Record<string, string> }[] | null | undefined,
+  tr: (s: string) => string
+): string {
+  return (said ?? [])
+    .map((line) =>
+      plainReply(
+        tr(line.text).replace(/\{(\w+)\}/g, (whole, key: string) => {
+          const value = line.values?.[key]
+          return value === undefined ? whole : key === 'color' ? tr(value) : value
+        })
+      )
+    )
+    .join('\n')
+}
+
 /** The platforms on the card that still need a channel ticked. */
 export function openPlatforms(schedule: ChatSchedule | null): string[] {
   return Object.entries(schedule?.channels ?? {})
@@ -315,7 +350,7 @@ export function scheduledWords(
 /** A tool result that says nothing changed: a refusal or a list of effects
  *  to pick from. Mirrors server/agent.py _NOTHING_CHANGED. */
 const NOTHING_CHANGED =
-  /^(?:That was refused|Already tried in this reply|Not done|Not queued|Nothing was added|Nothing to change|That did not work|There is no tool|No ready-made effect|The AI model on this PC picks|Missing argument|The engine refused|Could not reach|This clip isn't open|That animation was)/i
+  /^(?:That was refused|Already tried in this reply|Not done|Not queued|Nothing was added|Nothing to change|That did not work|There is no tool|No ready-made effect|The AI model on this PC picks|Missing argument|The engine refused|Could not reach|This clip isn't open|That animation was|Clip \d+ has no animations|The animations in this clip came with)/i
 
 /** The plan card was cancelled or sent: no turn carries its note any more,
  *  so the next message never tells the model a card is on the screen. */
