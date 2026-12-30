@@ -55,10 +55,10 @@ timestamp-link repair passed 212 affected checks and current CI/CodeQL. The
 detector candidate passed 358 tests. Actual rendered exports contain audio and
 fully decode.
 
-The current demo uses the same xQc GTA V broadcast for its real Twitch
+The current demo uses the same GTA V broadcast for its real Twitch
 integration footage and its separately processed recording excerpt. The newer
 source is native 1920x1080 at 60 fps; the full desktop editor is visible during
-highlight playback. The older 480p xQc run and Fanum comparisons remain
+highlight playback. The older 480p run and the comparisons with another channel remain
 historical test evidence, not the latest media in the submission packet.
 
 Live nomination-to-recording clock alignment, native Twitch clip creation and
