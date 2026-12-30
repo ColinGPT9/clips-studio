@@ -1223,7 +1223,7 @@ The first look records everything already on the channel with status
 For viewer-made Twitch clips, use the separate `twitch_clips` platform:
 
 ```json
-{"platform":"twitch_clips","channel":"zackrawrr","min_views":10000,
+{"platform":"twitch_clips","channel":"some_channel","min_views":10000,
  "lookback_days":45,"backfill":true,"max_pending":5,"options":{"gaming":true,"captions":true},
  "publish":{"mode":"auto","platforms":["youtube","tiktok"],"per_day":5}}
 ```

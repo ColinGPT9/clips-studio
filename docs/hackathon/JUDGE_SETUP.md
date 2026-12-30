@@ -18,23 +18,13 @@ npm.cmd run dev
 ```
 
 For a quick Twitch-only check, choose **Skip setup** in the first-run model
-wizard. Open Settings > Connected accounts and paste this submission's registered
-Public Twitch Client ID:
-
-```text
-0ihqn762rozi77qg12ofr7s7azjgj2
-```
-
-This identifies the same **Clips Kitty** application shown in
-the demo; it is not a client secret or an account credential. Connect your own
-Twitch account with **Read Twitch chat**, enter a channel name or URL in Viewer
+wizard. Register a Twitch application of your own as a Public client with the
+HTTPS localhost hint (Twitch's
+[registration guide](https://dev.twitch.tv/docs/authentication/register-app/)
+shows how), then open Settings > Connected accounts and paste its Client ID.
+Connect your own Twitch account with **Read Twitch chat**, enter a channel name or URL in Viewer
 highlight nominations, and explicitly start collection. Reading the selected
 public channel does not grant broadcaster/editor VOD-clip rights.
-
-The app ID is supplied for testing this same submission. To register a separate
-application instead, use a Public client and the HTTPS localhost hint. Twitch
-documents Client IDs as public in its
-[registration guide](https://dev.twitch.tv/docs/authentication/register-app/).
 
 The app stores credentials in the OS-protected store. Configure your own
 connection; no credentials are included in the source archives. Collection does
@@ -46,7 +36,8 @@ detector for GTA/RP recordings. Other channels can use the regular finder. Set u
 the local transcription/model dependencies described by the app before full
 media processing. The detector's README also supplies authored synthetic examples.
 
-The final demo uses xQc for Twitch features and for the GTA V/RP highlight.
+The final demo uses one large channel for Twitch features and for the GTA V/RP
+highlight.
 The actual host processed a continuous eight-minute excerpt of the same Twitch
 broadcast used by the live check, then exported a19.2-second vertical clip with
 manual facecam framing. This is not a claim that live nominations generated the
@@ -60,4 +51,4 @@ real-service, real-media, synthetic and offline results.
 Read [NEW_WORK.md](NEW_WORK.md) for the new Twitch workflow, dated source
 commits, the existing open-source foundation and its licenses. The repository's
 age is not presented as proof of the age of the submitted enhancement. The
-current demo uses native 1080p xQc source and shows full desktop-editor playback.
+current demo uses a native 1080p source and shows full desktop-editor playback.

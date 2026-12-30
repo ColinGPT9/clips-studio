@@ -80,9 +80,9 @@ captions/Gaming/whole mode, and Instagram-only Ask-first publishing during
 inspection. The pre-existing watch is temporarily disabled, with its prior
 state saved for restoration. One actual 60-second clip was approved by the
 owner; its initial schedule to an unintended profile was canceled before
-sending. The replacement was scheduled to the verified Instagram @ClipsKitty2
+sending. The replacement was scheduled to the verified Instagram account
 at 20:47 Eastern and published at 20:48:33 Eastern, confirmed by the app and
-provider: https://www.instagram.com/reel/DfLetHQFB85/. TikTok setup is deferred.
+provider. TikTok setup is deferred.
 A second item was denied in the app.
 A fresh clip was observed crossing naturally from one view to two and was
 admitted once after the destination-correction pause; its whole render completed.
@@ -90,11 +90,11 @@ admitted once after the destination-correction pause; its whole render completed
 | Live requirement | What proves it | State |
 |---|---|---|
 | Owner connects Twitch viewer and the authorized Instagram destination | Actual app account status: connected, scopes empty; app MCP status and actual WoopSocial post | Verified live |
-| zackrawrr lookback covering the beta, real counts, whole/Gaming/captions, Automatic, five/day and five upcoming | Actual watch #4 has the 45-day window, real counts and five/five limits | Ask-first inspection verified; Automatic live phase pending |
+| Lookback on a large channel covering the beta, real counts, whole/Gaming/captions, Automatic, five/day and five upcoming | Actual watch #4 has the 45-day window, real counts and five/five limits | Ask-first inspection verified; Automatic live phase pending |
 | Backfill queue, repeat Check now and app restart without duplicates | 1,283 Earlier items survived the initial restart; all 1,288 items and brand schedule survived a post-job restart unchanged. A repeat actual poll retained exactly one fresh item/job 217; manual Earlier backfill retained one job/clip across another restart (1,289 items unchanged) | Baseline, manual Earlier backfill, repeat action/poll and post-job restart verified; first-look checkbox backfill pending |
 | Natural crossing on the live-test channel | Real clip CuriousSilkyYamPunchTrees-x6atpLw5Edvgq4jv observed 1 view through 23:35:51 UTC, 2 at 23:36:36; admitted after account-correction pause as item 1317/job 217 | Verified natural counts, delayed admission, repeat poll and restart |
 | Whole 9:16 Twitch output with captions and appropriate facecam/gameplay layout | Actual job 214 / clip 4304: source 60.015 s, output 60.000 s at 1080x1920; split/fit Gaming and captions visually reviewed; full decode passed | Verified live |
-| Scheduled at least 16 minutes ahead in WatchLive, Clip Studio Schedule and WoopSocial | All three displays verified for original 19:48 schedule, subsequently canceled before sending. Replacement provider GET verifies Instagram @ClipsKitty2 only, 20:47 Eastern / November 1 00:47 UTC | Replacement published, verified by app/provider; new dashboard screenshot pending |
+| Scheduled at least 16 minutes ahead in WatchLive, Clip Studio Schedule and WoopSocial | All three displays verified for original 19:48 schedule, subsequently canceled before sending. Replacement provider GET verifies the one Instagram account only, 20:47 Eastern / November 1 00:47 UTC | Replacement published, verified by app/provider; new dashboard screenshot pending |
 | Record every live result without secrets | TEST_LOG.md records completed checks and explicitly retains unfinished phases | Verified for completed checks |
 | Public demo under three minutes showing Twitch and Codex, with proper credits/backfill disclosure | Public YouTube URL and actual video | Pending |
 | Owner submits Devpost | Owner's Devpost form | Owner action, not delegated to Codex |
