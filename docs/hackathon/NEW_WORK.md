@@ -52,7 +52,7 @@ an older project into a fresh repository would not resolve that question.
 ## What the demo establishes
 
 Actual viewer authorization, EventSub chat reception, start/stop controls and
-visible activity were recorded in the real desktop app on xQc's GTA V stream.
+visible activity were recorded in the real desktop app on a large channel's GTA V stream.
 A continuous excerpt of that same broadcast was separately processed by the
 installed GTA pipeline and shown in the editor. The demo does not assert that
 live nominations generated the selected clip or that live clock alignment and

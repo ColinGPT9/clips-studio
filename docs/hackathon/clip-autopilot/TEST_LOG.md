@@ -169,13 +169,13 @@ files remain outside the repo; they contain no OAuth tokens or media URLs.
    an actual provider GET confirmed its absence. The three screenshots are
    historical evidence of this canceled schedule, not delivery evidence.
    After the owner authorized replacing the old connections and connected
-   Instagram @ClipsKitty2, the same approved clip was scheduled again through
+   the right Instagram account, the same approved clip was scheduled again through
    the app's actual MCP for October 31 20:47 Eastern / November 1 00:47 UTC.
-   Provider GET confirms exactly one destination, Instagram @ClipsKitty2,
+   Provider GET confirms exactly one destination, that Instagram account,
    with the viewer credit retained. No second WoopSocial approval was needed.
    Provider delivery completed October 31 at 20:48:33 Eastern / November 1
    00:48:33 UTC. The app ledger and provider now both report PUBLISHED for
-   Instagram @ClipsKitty2: https://www.instagram.com/reel/DfLetHQFB85/.
+   it.
    A new dashboard screenshot was not captured; the provider API confirms
    delivery. No YouTube or TikTok post was created for this test.
 7. **PENDING:** Public YouTube demo under three minutes and client `/status`
@@ -212,7 +212,7 @@ and avoids inventing monthly credit exhaustion for other 402 responses.
 The connections API returns only platform, account ID and username; approval,
 watch-publishing and Settings controls show the connected handles. Regression
 checks verify the identity is visible before approving and tokens are omitted.
-The owner deferred TikTok setup; only Instagram @ClipsKitty2 is authorized for
+The owner deferred TikTok setup; only the one Instagram account is authorized for
 this post. The wrong destination's canceled post is not a public delivery.
 
 The first follow-up full/platform gates exposed a separate first-slot bug on
@@ -240,7 +240,7 @@ apply to the merged base, not these follow-up checks.
 ### Published brand Reel and contest video handoff
 
 The final provider receipt verifies the social-account ID still belongs to
-Instagram @ClipsKitty2, one destination, PUBLISHED status and delivery time
+the right Instagram account, one destination, PUBLISHED status and delivery time
 00:48:33 UTC. The app refresh also reports published and the same public
 Reel URL. No send was retried. The original pending wrong-destination post
 was canceled before it could send, and is not represented as published.

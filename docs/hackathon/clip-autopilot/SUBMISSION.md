@@ -62,9 +62,8 @@ Read [RULES_CHECK.md](RULES_CHECK.md), [NEW_WORK.md](NEW_WORK.md) and
 [JUDGE_SETUP.md](JUDGE_SETUP.md). [COMPLETION_AUDIT.md](COMPLETION_AUDIT.md)
 maps the brief to evidence and distinguishes incomplete requirements.
 A natural Twitch count crossing, actual whole-clip renders and publication
-to Instagram @ClipsKitty2 are verified in the test log. The observed crossing
-was admitted after a pause for destination correction. Published Reel:
-https://www.instagram.com/reel/DfLetHQFB85/. A 2:24 local contest video is
+to Instagram are verified in the test log. The observed crossing
+was admitted after a pause for destination correction. A 2:24 local contest video is
 prepared; the owner will upload it to YouTube. The public demo URL, client
 `/status` capture and remaining live checks are still pending. Do not submit
 this draft as a claim that those steps ran. The owner submits the Devpost form.
