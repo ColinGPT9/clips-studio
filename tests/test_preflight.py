@@ -664,7 +664,9 @@ def test_ffmpeg_release_is_read_from_the_version_line(line, release):
     assert preflight.ffmpeg_release(line) == release
 
 
-def _ffmpeg_on_path(monkeypatch, line, frozen=False):
+def _ffmpeg_on_path(monkeypatch, line, frozen=False, platform="win32", lacks_captions=False):
+    monkeypatch.setattr(preflight.sys, "platform", platform)
+    monkeypatch.setattr(preflight, "_lacks_captions", lambda path: lacks_captions)
     monkeypatch.setattr(preflight, "ffmpeg", lambda: "C:/tools/ffmpeg.exe")
     monkeypatch.setattr(preflight, "ffprobe", lambda: "C:/tools/ffprobe.exe")
     monkeypatch.setattr(preflight, "_binary_version", lambda path, label: line)
@@ -722,6 +724,49 @@ def test_no_ffmpeg_from_source_says_how_to_get_it(monkeypatch):
 def test_no_ffmpeg_in_the_installed_app_keeps_its_message(monkeypatch):
     fix = _ffmpeg_on_path(monkeypatch, "", frozen=True)["ffmpeg"].fix
     assert fix.startswith("This should ship with Clips Kitty. Reinstall the app")
+    assert "fetch_ffmpeg" not in fix
+
+
+# ---- FFmpeg without libass: it runs, and every clip with captions fails --------
+
+
+@pytest.mark.parametrize("listing, lacks", [
+    (" .. scale             V->V       Scale the input video size.\n", True),
+    (" .. scale             V->V       Scale the input video size.\n"
+     " .. subtitles         V->V       Render text subtitles using the libass library.\n", False),
+    # Another filter whose description says "subtitles" is not the filter.
+    (" .. scale             V->V       Scale the input video size.\n"
+     " .. overlay           VV->V      Overlay subtitles on video.\n", True),
+    ("", False),                      # it said nothing: not proof of anything
+    ("Unrecognized option\n", False),
+])
+def test_the_caption_filter_is_looked_for_by_name(monkeypatch, listing, lacks):
+    monkeypatch.setattr(preflight.subprocess, "run",
+                        lambda *a, **k: preflight.subprocess.CompletedProcess(a, 0, stdout=listing))
+    assert preflight._lacks_captions("ffmpeg") is lacks
+
+
+def test_a_filter_listing_that_cannot_run_never_raises(monkeypatch):
+    monkeypatch.setattr(preflight.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(OSError()))
+    assert preflight._lacks_captions("ffmpeg") is False
+
+
+def test_an_ffmpeg_without_libass_stops_a_run_from_source(monkeypatch):
+    checks = _ffmpeg_on_path(monkeypatch, "9.1 Copyright", lacks_captions=True)
+    ffmpeg = checks["ffmpeg"]
+    assert ffmpeg.ok is False and ffmpeg.blocking is True
+    assert "without libass" in ffmpeg.fix and "python scripts/fetch_ffmpeg.py" in ffmpeg.fix
+    assert checks["ffprobe"].ok, "ffprobe draws nothing"
+
+
+def test_the_installed_app_is_never_stopped_for_libass(monkeypatch):
+    assert _ffmpeg_on_path(monkeypatch, "8.1.2 Copyright", frozen=True, lacks_captions=True)["ffmpeg"].ok
+
+
+@pytest.mark.parametrize("line, lacks", [("", False), ("4.4.2 Copyright", False), ("9.1 Copyright", True)])
+def test_a_mac_is_sent_to_homebrew_not_to_the_windows_download(monkeypatch, line, lacks):
+    fix = _ffmpeg_on_path(monkeypatch, line, platform="darwin", lacks_captions=lacks)["ffmpeg"].fix
+    assert "brew install ffmpeg-full" in fix
     assert "fetch_ffmpeg" not in fix
 
 

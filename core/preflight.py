@@ -77,6 +77,13 @@ def _binary_version(path: str, label: str) -> str:
 FFMPEG_MIN = (5, 1)
 FETCH_FFMPEG = "python scripts/fetch_ffmpeg.py"
 
+# FETCH_FFMPEG downloads Windows binaries, so a Mac gets Homebrew's command
+# instead. Its plain "ffmpeg" has no libass; "ffmpeg-full" does, but Homebrew
+# doesn't put that one on PATH.
+MAC_FFMPEG = ('Run: brew install ffmpeg-full. Homebrew does not put it on your PATH, so then run: '
+              'export PATH="$(brew --prefix ffmpeg-full)/bin:$PATH" '
+              'and start Clips Kitty from that terminal.')
+
 # "4.4.2-0ubuntu0.22.04.1", "n5.0.1-...", "8.1.2-essentials_build-...". A git
 # build ("N-124941-g54749da98a-20260610") has no release number and matches
 # nothing, which is right: it is newer than any release.
@@ -92,12 +99,30 @@ def ffmpeg_release(version: str) -> tuple[tuple[int, int], str] | None:
     return (int(m.group(1)), int(m.group(2))), f"{m.group(1)}.{m.group(2)}{m.group(3)}"
 
 
+def _lacks_captions(path: str) -> bool:
+    """True when this FFmpeg lists its filters and "subtitles", the one that
+    burns captions, is not among them: it was built without libass. A listing
+    that could not be read is not proof, so it counts as False."""
+    try:
+        out = subprocess.run([path, "-hide_banner", "-filters"], capture_output=True, text=True,
+                             timeout=30, encoding="utf-8", errors="replace")
+    except Exception:
+        return False
+    names = {parts[1] for parts in map(str.split, (out.stdout or "").splitlines()) if len(parts) > 2}
+    # "scale" is in every build, so it says the listing really is one.
+    return "scale" in names and "subtitles" not in names
+
+
 def check_ffmpeg() -> list[Check]:
     # A run from source finds whatever FFmpeg is on PATH, and has a command
     # line to fetch the tested one. The installed app carries its own, so it
     # is never sent to a command line and never stopped for a version.
     source = not getattr(sys, "frozen", False)
     minimum = ".".join(map(str, FFMPEG_MIN))
+    mac = sys.platform == "darwin"
+    replace = MAC_FFMPEG if mac else (
+        f"Run {FETCH_FFMPEG} to get the tested version, "
+        f"or install FFmpeg {minimum} or newer with libx264 and libass.")
     checks = []
     for label, path in (("ffmpeg", ffmpeg()), ("ffprobe", ffprobe())):
         # A bare name means nothing resolved it — not bundled, not on PATH.
@@ -106,7 +131,8 @@ def check_ffmpeg() -> list[Check]:
         if not version:
             checks.append(Check(
                 name=label, ok=False, detail="not found",
-                fix=f"Run {FETCH_FFMPEG}, or install FFmpeg {minimum} or newer "
+                fix=MAC_FFMPEG if source and mac else
+                    f"Run {FETCH_FFMPEG}, or install FFmpeg {minimum} or newer "
                     "with libx264 and libass and put it on your PATH." if source else
                     "This should ship with Clips Kitty. Reinstall the app, or "
                     "install FFmpeg and put it on your PATH.",
@@ -118,8 +144,14 @@ def check_ffmpeg() -> list[Check]:
             checks.append(Check(
                 name=label, ok=False, detail=version,
                 fix=f"This {name} ({release[1]}) is too old: Clips Kitty needs FFmpeg "
-                    f"{minimum} or newer. Run {FETCH_FFMPEG} to get the tested version, "
-                    f"or install FFmpeg {minimum} or newer with libx264 and libass.",
+                    f"{minimum} or newer. {replace}",
+            ))
+            continue
+        if source and label == "ffmpeg" and _lacks_captions(path):
+            checks.append(Check(
+                name=label, ok=False, detail=version,
+                fix="This FFmpeg was built without libass, so it can't put captions "
+                    f"on clips. {replace}",
             ))
             continue
         checks.append(Check(name=label, ok=True, detail=version))

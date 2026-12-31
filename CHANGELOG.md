@@ -47,6 +47,10 @@ fixed were often broken in a way that only showed up on somebody else's machine.
   OpenAI's Codex but not the Codex program itself, so Settings → AI offered a ChatGPT sign-in that
   could never begin. It is now left out there, and anything that asks for it is told plainly that the
   Codex program isn't included.
+- **Setup now notices an FFmpeg that can't make captions.** Run from source, Clips Kitty uses the
+  FFmpeg on your PATH, and one built without libass, such as Homebrew's plain `ffmpeg`, passed the
+  check while every clip with captions failed. Setup now says so, and on a Mac it gives the Homebrew
+  commands for one that works instead of a script that downloads Windows files. (#62)
 
 ### Changed
 
