@@ -48,6 +48,7 @@ import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 from core.paths import discard, resolve_data_dir
+from video import fonts as bundled_fonts
 from video import mascot_art as art
 from video.encoding import concat, concat_entry, final_movflags
 
@@ -616,6 +617,16 @@ def _lerp(a, b, t):
     return a + (b - a) * t
 
 
+# Segoe UI comes with Windows and may not be shipped, so anywhere else a card
+# that is not prebuilt is drawn in the bundled Inter at the same weight. Named
+# here rather than left to whatever Pillow finds, for the reason in _font.
+_WINDOWS = os.name == "nt"
+_ELSEWHERE = {
+    "seguisb.ttf": ("Inter-SemiBold.ttf", ("Inter", "SemiBold")),
+    "segoeuib.ttf": ("Inter-Bold.ttf", ("Inter", "Bold")),
+}
+
+
 def _font(filename, size, expect):
     """The app's own face, asserted by family name.
 
@@ -626,7 +637,13 @@ def _font(filename, size, expect):
     branding carrying the product name in the wrong type, on every clip a user
     posts, with nothing failing.
     """
-    fonts = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
+    if _WINDOWS:
+        fonts = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
+    else:
+        filename, expect = _ELSEWHERE[filename]
+        fonts = bundled_fonts.folder()
+        if fonts is None:
+            raise RuntimeError("the bundled fonts are missing")
     f = ImageFont.truetype(str(fonts / filename), size)
     family, style = f.getname()
     if (family, style) != expect:
