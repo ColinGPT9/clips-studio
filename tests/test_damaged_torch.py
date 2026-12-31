@@ -26,6 +26,8 @@ def _fresh_device_choice(monkeypatch):
     """check_gpu() reads gpu_status(), which caches its answer for the
     process. Each test fakes cuda_usable() and must not see an earlier
     test's cached device."""
+    # A Mac running these has a GPU that works, whatever cuda_usable() is faked to say.
+    monkeypatch.setattr(gpu, "mps_usable", lambda: (False, gpu.NO_MPS))
     monkeypatch.setattr(gpu, "_DEVICE", None)
     monkeypatch.setattr(gpu, "_REASON", None)
     monkeypatch.setattr(gpu, "_PINNED_REASON", None)
