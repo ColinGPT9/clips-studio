@@ -24,6 +24,7 @@ dropout) are gone. The weights (Zenodo record 3987831, CC BY 4.0) are
 fetched by scripts/fetch_panns.py.
 """
 
+import pickle
 import sys
 from pathlib import Path
 
@@ -111,20 +112,51 @@ def _network():
     return MobileNetV1()
 
 
+class _TensorsOnly(pickle.Unpickler):
+    """Unpickles what a state dict is made of and refuses everything else, so
+    reading a file can't run code from it. torch.load resolves the storage
+    classes itself, before it asks here."""
+
+    def find_class(self, module, name):
+        if (module, name) in (("collections", "OrderedDict"), ("torch._utils", "_rebuild_tensor_v2")):
+            return super().find_class(module, name)
+        raise pickle.UnpicklingError(f"{module}.{name} is not allowed in a weights file")
+
+
+def read_weights(path: Path) -> dict:
+    """The checkpoint's tensors, on the CPU.
+
+    The published file is in the format PyTorch used before 1.6. Since 2.16
+    torch.load refuses that with weights_only=True, so there it is read with
+    an unpickler that allows nothing but tensors.
+    """
+    import types
+
+    import torch
+
+    try:
+        state = torch.load(path, map_location="cpu", weights_only=True)
+    except pickle.UnpicklingError:
+        # torch.load takes a module in place of pickle, and uses these two.
+        tensors_only = types.ModuleType("tensors_only")
+        tensors_only.Unpickler = _TensorsOnly
+        tensors_only.load = lambda f, **kw: _TensorsOnly(f, **kw).load()
+        state = torch.load(path, map_location="cpu", weights_only=False, pickle_module=tensors_only)
+    return state.get("model", state)
+
+
 def load():
     """The network with its weights, on the GPU when the build can use one.
     Cached: loading costs a second, a video only needs it once."""
     global _model
     if _model is not None:
         return _model
-    import torch
 
     # NOT torch.cuda.is_available(): see core/gpu.py.
     from core.gpu import torch_device
 
     device = torch_device()
-    state = torch.load(weights_path(), map_location="cpu", weights_only=True)
-    state = state.get("model", state)
+    state = read_weights(weights_path())
     model = _network()
     # The checkpoint's STFT is a convolution with the window baked in
     # (torchlibrosa); torch.stft computes the same thing, so only its mel

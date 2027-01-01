@@ -155,6 +155,41 @@ def test_the_pipeline_weighs_what_was_heard_for_the_game_played(db):
 # ---- the network --------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("new_format", [True, False])
+def test_weights_are_read_in_both_torch_formats(tmp_path, new_format):
+    """The published file is in the old one, which newer PyTorch versions
+    refuse to read with weights_only=True."""
+    torch = pytest.importorskip("torch")
+    from analysis import panns
+
+    path = tmp_path / "w.pth"
+    saved = {"a": torch.arange(6.0).reshape(2, 3), "n": torch.tensor(3)}
+    torch.save({"model": saved}, path, _use_new_zipfile_serialization=new_format)
+    state = panns.read_weights(path)
+    assert state.keys() == saved.keys()
+    assert all(torch.equal(state[k], saved[k]) for k in saved)
+
+
+@pytest.mark.parametrize("new_format", [True, False])
+def test_a_weights_file_cannot_run_code(tmp_path, new_format):
+    torch = pytest.importorskip("torch")
+    import pickle
+
+    from analysis import panns
+
+    ran = tmp_path / "ran"
+
+    class Evil:
+        def __reduce__(self):
+            return Path.touch, (ran,)
+
+    path = tmp_path / "w.pth"
+    torch.save({"model": Evil()}, path, _use_new_zipfile_serialization=new_format)
+    with pytest.raises(pickle.UnpicklingError):
+        panns.read_weights(path)
+    assert not ran.exists()
+
+
 def test_the_network_loads_its_weights_and_hears_a_window():
     np = pytest.importorskip("numpy")
     torch = pytest.importorskip("torch")
@@ -164,7 +199,7 @@ def test_the_network_loads_its_weights_and_hears_a_window():
         pytest.skip("game-sound weights not fetched (scripts/fetch_panns.py)")
     # torch.stft matches the STFT the checkpoint was trained with (a
     # convolution with the window baked in).
-    state = torch.load(panns.weights_path(), map_location="cpu", weights_only=True)["model"]
+    state = panns.read_weights(panns.weights_path())
     x = torch.randn(1, 2 * SR, generator=torch.Generator().manual_seed(0))
     padded = torch.nn.functional.pad(x[:, None, :], (512, 512), mode="reflect")
     conv = sum(torch.nn.functional.conv1d(padded, state[f"spectrogram_extractor.stft.conv_{p}.weight"],
