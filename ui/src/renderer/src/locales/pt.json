@@ -177,7 +177,7 @@
   "Save settings": "Salvar configurações",
   "Saved": "Salvo",
   "Notifications": "Notificações",
-  "Desktop notifications while a queue processes. Only shown when Clips Kitty is not the window you are looking at.": "Habilitar notificações na área de trabalho enquanto a fila é processada. Apenas mostrado quando o Clips Kitty não é a janela focada.",
+  "Desktop notifications while a queue processes. Only shown when Clips Kitty is not the window you are looking at.": "Escolha quando receber notificações da fila na área de trabalho. Elas só aparecem quando a janela do Clips Kitty não está ativa.",
   "When each video finishes": "Quando cada vídeo for processado",
   "When the whole queue is done": "Quando toda a fila estiver concluída",
   "Storage": "Armazenamento",
