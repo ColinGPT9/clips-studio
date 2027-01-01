@@ -22,16 +22,18 @@ crash.
 
 import pytest
 
-from core.gpu import NO_GPU, NO_XPU, _parse_arch, _runs_on, cuda_usable, xpu_usable
+from core.gpu import NO_GPU, NO_MPS, NO_XPU, _parse_arch, _runs_on, cuda_usable, mps_usable, xpu_usable
 
 
 @pytest.fixture(autouse=True)
 def _fresh_device_choice(monkeypatch):
     """gpu_status() caches its answer for the process. Tests that fake
     cuda_usable() and then call check_gpu() must not see an earlier test's
-    cached device, so every test starts with none."""
+    cached device, so every test starts with none. A Mac's own GPU is hidden
+    too, so the CUDA and XPU tests mean the same there."""
     from core import gpu
 
+    monkeypatch.setattr(gpu, "mps_usable", lambda: (False, NO_MPS))
     monkeypatch.setattr(gpu, "_DEVICE", None)
     monkeypatch.setattr(gpu, "_REASON", None)
     monkeypatch.setattr(gpu, "_PINNED_REASON", None)
@@ -330,6 +332,49 @@ def test_a_model_that_fails_on_the_gpu_pins_the_process_to_cpu(monkeypatch):
     assert gpu.torch_device() == "cpu"
 
 
+# ---------------------------------------------------------------------------
+# A Mac's GPU (issue #62): the same trap, the same probe.
+# ---------------------------------------------------------------------------
+def _patch_mps(monkeypatch, available=True, probe_error=None):
+    torch = pytest.importorskip("torch", reason="torch is not installed on CI")
+    from core import gpu
+
+    _patch(monkeypatch, _FakeCuda(available=False))
+    _patch_xpu(monkeypatch, _FakeXpu(available=False))
+    monkeypatch.setattr(torch.backends.mps, "is_available", lambda: available)
+
+    def probe():
+        if probe_error:
+            raise probe_error
+
+    monkeypatch.setattr(gpu, "_mps_probe", probe)
+    monkeypatch.setattr(gpu, "mps_usable", mps_usable)      # the real one, hidden by the fixture
+    return gpu
+
+
+def test_a_mac_uses_its_gpu(monkeypatch):
+    gpu = _patch_mps(monkeypatch)
+    assert gpu.gpu_status() == ("mps", "Apple GPU")
+
+
+def test_without_an_apple_gpu_the_reason_stays_no_gpu(monkeypatch):
+    gpu = _patch_mps(monkeypatch, available=False)
+    assert gpu.gpu_status() == ("cpu", NO_GPU)
+
+
+def test_an_apple_gpu_that_cannot_run_a_kernel_falls_back_to_cpu(monkeypatch):
+    gpu = _patch_mps(monkeypatch, probe_error=RuntimeError("no kernel"))
+    device, reason = gpu.gpu_status()
+    assert device == "cpu"
+    assert "MPS test inference failed" in reason
+
+
+def test_working_cuda_is_preferred_over_mps(monkeypatch):
+    gpu = _patch_mps(monkeypatch)
+    _patch(monkeypatch, _FakeCuda(available=True, archs=SHIPPED, capability=(8, 6)))
+    assert gpu.torch_device() == "cuda"
+
+
 class _Adapters:
     def __init__(self, text):
         self.stdout = text
@@ -536,8 +581,9 @@ def test_a_cuda_device_fault_pins_the_process_to_cpu(monkeypatch):
     assert gpu.torch_device() == "cpu"
 
 
-def test_any_xpu_failure_pins_the_process_to_cpu(monkeypatch):
-    gpu, tracker, _ = _load_tracker(monkeypatch, "xpu", RuntimeError("unexpected shape"))
+@pytest.mark.parametrize("device", ["xpu", "mps"])
+def test_any_xpu_or_mps_failure_pins_the_process_to_cpu(monkeypatch, device):
+    gpu, tracker, _ = _load_tracker(monkeypatch, device, RuntimeError("unexpected shape"))
 
     assert tracker._model_device == "cpu"
     assert gpu.torch_device() == "cpu"

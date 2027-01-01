@@ -22,6 +22,8 @@ rule: `torch.xpu.is_available()` says the driver sees a card, not that a
 particular kernel will run. `xpu_usable()` runs a small convolution before
 answering, so a broken XPU install falls back to the CPU at preflight rather
 than at the first tracked frame.
+
+A Mac's GPU is PyTorch's MPS device, checked the same way (issue #62).
 """
 
 import subprocess
@@ -32,6 +34,7 @@ import subprocess
 # by identity rather than by matching on prose, which would rot.
 NO_GPU = "no CUDA GPU detected"
 NO_XPU = "no Intel GPU (XPU) detected"
+NO_MPS = "no Apple GPU (MPS) detected"
 
 # A card is there but the installed driver is older than the CUDA this build
 # of PyTorch was made with (issue #311: driver 566.36 against a CUDA 13 build).
@@ -344,8 +347,35 @@ def xpu_usable() -> tuple[bool, str]:
         return False, f"could not check the Intel GPU ({type(e).__name__})"
 
 
+def _mps_probe() -> None:
+    """The same small convolution as _xpu_probe, on a Mac's GPU. A virtual
+    machine can list the device and still not run anything on it."""
+    import torch
+
+    x = torch.ones((1, 1, 8, 8), device="mps")
+    w = torch.ones((1, 1, 3, 3), device="mps")
+    torch.nn.functional.conv2d(x, w)
+    torch.mps.synchronize()
+
+
+def mps_usable() -> tuple[bool, str]:
+    """`(usable, reason)` — whether a Mac's GPU will actually run a model."""
+    try:
+        import torch
+
+        if not torch.backends.mps.is_available():
+            return False, NO_MPS
+    except Exception:
+        return False, NO_MPS
+    try:
+        _mps_probe()
+    except Exception as e:
+        return False, f"Apple GPU found, but an MPS test inference failed ({type(e).__name__})"
+    return True, "Apple GPU"
+
+
 def gpu_status() -> tuple[str, str]:
-    """`(device, reason)` where device is `"cuda"`, `"xpu"` or `"cpu"`.
+    """`(device, reason)` where device is `"cuda"`, `"xpu"`, `"mps"` or `"cpu"`.
 
     CUDA wins when both are visible: on the Windows builds this ships as, only
     one of the two torch variants can be installed anyway.
@@ -360,18 +390,23 @@ def gpu_status() -> tuple[str, str]:
             if usable:
                 _DEVICE, _REASON = "xpu", xpu_reason
             else:
-                _DEVICE = "cpu"
+                usable, mps_reason = mps_usable()
+                _DEVICE = "mps" if usable else "cpu"
                 # Preserve the old sentinel when there is no accelerator at
                 # all. A real Intel failure is more useful than "no CUDA".
-                if cuda_reason == NO_GPU and xpu_reason == NO_XPU:
-                    _REASON = NO_GPU
+                if usable:
+                    _REASON = mps_reason
+                elif cuda_reason != NO_GPU:
+                    _REASON = cuda_reason
+                elif xpu_reason != NO_XPU:
+                    _REASON = xpu_reason
                 else:
-                    _REASON = xpu_reason if cuda_reason == NO_GPU else cuda_reason
+                    _REASON = NO_GPU if mps_reason == NO_MPS else mps_reason
     return _DEVICE, _REASON or ""
 
 
 def torch_device() -> str:
-    """`"cuda"`, `"xpu"` or `"cpu"` — the device every model must use.
+    """`"cuda"`, `"xpu"`, `"mps"` or `"cpu"` — the device every model must use.
 
     Exists because "don't move the model to CUDA" turned out not to be enough.
     Ultralytics rebuilds its predictor on each call with

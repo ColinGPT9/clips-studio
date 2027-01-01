@@ -54,6 +54,9 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 
 ### Changed
 
+- **Tracking uses the GPU on a Mac.** When Clips Kitty runs from source on a Mac, tracking, speaker
+  detection and game sounds now run on the Apple GPU instead of the CPU. Transcription stays on the
+  CPU. Nothing changes on Windows. (#62)
 - **Updated the engine's download, voice and build packages.** Kick downloads use a newer
   curl_cffi, Piper voices run on piper-tts 1.8, and the YouTube upload library and the app's
   updater got their latest fixes. The object tracker stays on its current version, because newer

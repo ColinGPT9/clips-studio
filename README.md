@@ -697,6 +697,10 @@ build, preflight names the card and points here. Older integrated graphics
 (UHD, Iris Xe) are not supported by Intel's PyTorch. NVIDIA is preferred when
 both backends are usable.
 
+**On a Mac, running from source,** the same models use the Apple GPU (PyTorch's MPS
+device), which the normal `pip install -r requirements.txt` already supports.
+Transcription still runs on the CPU.
+
 **Intel GPU transcription is not supported.** Whisper's engine (CTranslate2)
 has CUDA and CPU paths but no XPU path, so `whisper.model: auto` picks the
 small model and transcribes on the CPU on Intel hardware. Tracking and the

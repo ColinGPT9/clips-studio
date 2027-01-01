@@ -172,7 +172,8 @@ def _get_model(model_name: str):
                     # (Whisper never reads this cache either way). XPU is
                     # new, untested on hardware, and its other models have
                     # no CPU fallback of their own, so any failure pins it.
-                    if device == "xpu" or _device_fault(e):
+                    # The same goes for a Mac's GPU (MPS).
+                    if device in ("xpu", "mps") or _device_fault(e):
                         mark_gpu_unusable(f"tracking model could not run on {device.upper()}")
                     print(f"  Tracking: GPU unusable ({str(e)[:90]}) — using CPU")
                 else:
