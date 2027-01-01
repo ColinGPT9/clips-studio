@@ -2872,7 +2872,7 @@ def apply_overlays(video_path: Path, overlays: list, folder: Path) -> int:
         *final_movflags(),
         str(tmp.resolve()),
     ]
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if result.returncode != 0:
         discard(tmp)
         raise RuntimeError(f"animation overlay failed:\n{result.stderr[-1500:]}")

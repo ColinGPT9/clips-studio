@@ -379,7 +379,8 @@ def loudness_gain(source, start: float, length: float) -> float:
         done = subprocess.run(
             [ffmpeg(), "-hide_banner", "-nostats", "-ss", f"{max(0.0, start):.3f}", "-t", f"{max(0.1, length):.3f}",
              "-i", str(source), "-vn", "-af", "loudnorm=print_format=json", "-f", "null", "-"],
-            capture_output=True, text=True, timeout=120, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         found = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", done.stderr or "")
         stats = json.loads(found.group(0)) if found else {}
         measured = float(stats["input_i"]) if found else None

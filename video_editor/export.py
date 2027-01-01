@@ -132,7 +132,8 @@ def apply_edits(
         str(output_path.resolve()),
     ]
     workdir = ass_path.parent if ass_path is not None else None
-    result = subprocess.run(cmd, capture_output=True, text=True, cwd=workdir)
+    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                            cwd=workdir)
     if result.returncode != 0:
         raise RuntimeError(f"video edit failed:\n{result.stderr[-2000:]}")
     return output_path

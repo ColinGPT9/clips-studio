@@ -374,7 +374,7 @@ def _extract(video_path: Path, out: Path, start: float, seconds: float) -> Path:
     result = subprocess.run(
         [ffmpeg(), "-v", "error", "-y", "-ss", f"{start:.2f}", "-t", f"{seconds:.2f}",
          "-i", str(video_path), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "libmp3lame", "-b:a", "32k", str(out)],
-        capture_output=True, text=True,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     if result.returncode != 0 or not out.exists():
         raise RuntimeError(f"Could not extract audio for transcription: {result.stderr.strip()[:200]}")
