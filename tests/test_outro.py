@@ -191,6 +191,24 @@ def test_portrait_layout_is_untouched_by_the_landscape_branch():
     assert abs(L.cat_y + L.com[1] - 960) <= 1
 
 
+def test_a_card_is_drawn_without_segoe_ui(monkeypatch):
+    """Segoe UI is on Windows only. On Linux and macOS every format without a
+    prebuilt card lost its end card over that, so those draw it in the bundled
+    Inter, at the same weights."""
+    monkeypatch.setattr(outro, "_WINDOWS", False)
+    L = outro._Layout(1080, 1920)
+    assert L.f_kick.getname() == L.f_tag.getname() == ("Inter", "SemiBold")
+    assert L.word_font(L.f_word_pt).getname() == ("Inter", "Bold")
+
+
+def test_windows_never_falls_back_to_another_face(monkeypatch, tmp_path):
+    """The wordmark in the wrong type must fail there, not pass quietly."""
+    monkeypatch.setattr(outro, "_WINDOWS", True)
+    monkeypatch.setenv("WINDIR", str(tmp_path))
+    with pytest.raises(OSError):
+        outro._Layout(1080, 1920)
+
+
 def test_duration_is_a_whole_number_of_frames():
     """2.9s was chosen over 2.95 so 30fps lands on 87 frames exactly, with no
     half frame at the cut."""

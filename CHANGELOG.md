@@ -40,6 +40,10 @@ fixed were often broken in a way that only showed up on somebody else's machine.
 - **Closing the app in the middle of a render no longer leaves its files in the clip's folder.**
   The half-made clip's captions file and in-between video stayed next to your clips. They are
   now removed when that video renders again, as it does when the job carries on at the next start.
+- **The end card is no longer missing from some clips on macOS and Linux.** Cards for 30 and 60 fps
+  clips come ready-made, but any other format, such as 29.97 fps or 44.1 kHz sound, is drawn on the
+  computer in Segoe UI, a font only Windows has, so those clips were left without one. They now get
+  it in Inter, which Clips Kitty already includes. Nothing changes on Windows. (#62)
 - **Microsoft Store builds no longer stop on a package that is fine.** The check that the Store
   package carries the editor and animations intact now reads every file name the way the packager
   writes it, so folders whose names start with @ no longer fail the check.
